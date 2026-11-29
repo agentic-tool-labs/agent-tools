@@ -171,7 +171,16 @@ creating (a ledger at `.git/code-critic-worktrees`, written when it sees `worktr
 **never** with `--force`. Two invariants that "who runs git" cannot express: a review may
 destroy only the worktree it created, and needing `--force` means there is work here worth
 asking a human about, so force is never delegated. The worker playbooks (fetch, worktree
-add, commit, push, comment posting) touch none of it, so the flows pay nothing.
+add, commit, push, comment posting) touch none of it, so the flows pay nothing. The same agents are also denied any PR
+merge (`gh pr merge`, the REST/GraphQL merge calls, a merge or auto-merge MCP tool).
+
+**Organization-managed Claude Code.** A managed install skips a user-installed plugin's
+classic hook entries and runs only its mod, so every rule above is enforced twice: by the
+classic `PreToolUse` entry and by the mod (`hooks/register.ts`), which runs the same
+`guard.mjs` and applies its answer — blocks as a `tool.call` deny, the workers' and
+reviewers' grants as a `tool.check` allow, the one-time nudges as a tool result. Where
+`allowManagedHooksOnly` is set, a user-installed plugin runs no hooks at all, mod
+included; only an administrator-managed install of the plugin enforces them there.
 
 ---
 
@@ -480,6 +489,9 @@ one already resolved/addressed — gets **Skip** as the recommended option inste
 double-flagging) → issue-by-issue: queue the comment / skip / other, with Tab-to-amend
 on the proposed wording (nothing posts mid-loop) → **one** final worker dispatch
 publishes every approved comment as **a single PR review** and removes the worktree.
+The run ends there: code-critic never merges the PR or enables auto-merge on its own.
+If you ask for a merge, the orchestrator runs it itself under your permission rules;
+the guard hook denies merges to the plugin's workers and review agents.
 
 Batching everything into ~3 worker dispatches keeps the orchestrator's context lean:
 each dispatch carries fixed harness overhead (plus anything ambient hooks inject, which

@@ -282,4 +282,6 @@ edits, never delegated) / queue a comment instead / skip (user can Tab-amend pro
 wording; nothing posts or pushes mid-loop) → ONE final worker dispatch publishes the
 queue as ONE review and removes the worktree — in fix mode preceded by a confirmed
 COMMIT(+PUSH) dispatch, its SHA verified while the worktree still exists. Always remove
-the review marker on exit.
+the review marker on exit. **The run ends at the summary: never merge the PR (or
+enable auto-merge) after posting** — that is the user's call. If they ask, you run the
+merge yourself; the guard denies merges to the workers.

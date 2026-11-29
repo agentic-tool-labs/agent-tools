@@ -137,7 +137,12 @@ check 0 'git diff ARMED'               "$(bash_input '"git diff origin/main"')"
 check 0 'gh auth status ARMED'         "$(bash_input '"gh auth status"')"
 # No earlier case ran a covered call in S1, so its one-shot is still unspent.
 expect stopped 'gh pr create ARMED'          "$(bash_input '"gh pr create"')"
+echo "=== armed: the MAIN agent is not merge-gated (a merge the user asks for is the main agent's to run) ==="
+check 0 'main agent gh pr merge ARMED'  "$(bash_input '"gh pr merge 5 --squash"')"
+check 0 'main agent MCP merge ARMED'    "$(mcp_input mcp__github__merge_pull_request S1)"
+check 0 'non-plugin subagent merge ARMED' "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr merge 5\"},\"agent_id\":\"m1\",\"agent_type\":\"general-purpose\",\"cwd\":\"$SANDBOX\",\"session_id\":\"S1\"}"
 rm -f "$SANDBOX/.git/code-critic-S1.lock"
+expect stopped 'gh pr merge UNARMED keeps the one-time stop' "$(bash_input '"gh pr merge 5"' gM1)"
 
 echo "=== assessing gate ==="
 touch "$SANDBOX/.git/code-critic-S1.assessing"
@@ -408,6 +413,19 @@ check 2 'worker: restore (discards work)' "$(agent_input '"git restore src/app.t
 check 2 'worker: rebase'                "$(agent_input '"git rebase origin/main"' critic-worker)"
 check 2 'github-worker gets the same gate' "$(agent_input '"git reset --hard"' github-worker)"
 
+echo "=== merge gate: this plugin's agents never merge, armed or not ==="
+check 2 'critic-worker: gh pr merge'    "$(agent_input '"gh pr merge 5 --merge"' critic-worker)"
+check 2 'github-worker: gh pr merge'    "$(agent_input '"gh pr merge 5"' github-pr-toolkit:github-worker)"
+check 2 'github-worker: gh api merge'   "$(agent_input '"gh api --method PUT repos/o/r/pulls/5/merge"' github-worker)"
+check 2 'reviewer: gh pr merge'         "$(agent_input '"gh pr merge 5"' code-reviewer-general)"
+check 2 'worker: gh pr merge --auto'    "$(agent_input '"cd wt && gh pr merge --auto 5"' critic-worker)"
+check 2 'worker: graphql mergePullRequest' "$(agent_input '"gh api graphql -f query=mutation{mergePullRequest(input:{}){clientMutationId}}"' github-worker)"
+check 2 'worker: bash -c gh pr merge'   "$(agent_input '"bash -c \"gh pr merge 5\""' critic-worker)"
+check 0 'worker: git merge-base is not a PR merge' "$(agent_input '"git merge-base origin/main HEAD"' critic-worker)"
+check 2 'critic-worker: MCP merge tool' "{\"tool_name\":\"mcp__plugin_github-pr-toolkit_github__merge_pull_request\",\"agent_id\":\"w1\",\"agent_type\":\"critic-worker\",\"cwd\":\"$SANDBOX\"}"
+check 2 'github-worker: MCP auto-merge' "{\"tool_name\":\"mcp__github__enable_auto_merge\",\"agent_id\":\"w1\",\"agent_type\":\"github-worker\",\"cwd\":\"$SANDBOX\"}"
+check 0 'critic-worker: review submit still granted' "{\"tool_name\":\"mcp__plugin_github-pr-toolkit_github__pull_request_review_write\",\"agent_id\":\"w1\",\"agent_type\":\"critic-worker\",\"cwd\":\"$SANDBOX\"}"
+
 # The reviewer half. isReviewerSafeBash refuses outbound git and redirection, but
 # `git clean` / `git reset` sit inside its allowed heads — the same laundering
 # through a different door, so the gate covers reviewers too. Asserted as rc=2
@@ -491,7 +509,7 @@ mod_check 'a call that is not GitHub I/O passes' is_quiet
 mod_run "$(bash_input '"gh auth status"' mS3)"
 mod_check 'gh credential diagnostic passes' is_quiet
 mod_run '{"tool_name":"Bash","tool_input":{"command":"gh pr list"},"agent_id":"w1","agent_type":"github-pr-toolkit:github-worker","cwd":"'"$SANDBOX"'","session_id":"mS4"}'
-mod_check 'a subagent call is left to the hook entry' is_quiet
+mod_check 'a worker gh read gets no grant and no nudge' is_quiet
 expect stopped 'a subagent call did not spend the session one-shot' "$(bash_input '"gh pr list"' mS4)"
 
 # beacon: the mod's run silences the hook entry for that session only, and only while fresh
@@ -526,14 +544,49 @@ check 2 'assessing: hook entry (marker cwd) still fires with the fresh beacon' "
 check 0 'assessing: and only once' "$(bash_input '"npm test"' mA3)"
 rm -f "$SANDBOX/.git/code-critic-mA3.assessing"
 
-# hard gate stays with the hook entry, and does not spend the one-shot
+# hard gates answer in mod mode too (managed installs run only the mod), and do not spend the one-shot
+is_block() { [ "$MOD_RC" = 0 ] && node -e 'const o=JSON.parse(process.argv[1]); process.exit(Object.keys(o).join()==="deny"&&o.deny.includes(process.argv[2])?0:1)' "$MOD_OUT" "$1"; }
+is_grant() { [ "$MOD_RC" = 0 ] && node -e 'const o=JSON.parse(process.argv[1]); process.exit(Object.keys(o).join()==="allow"&&o.allow.includes(process.argv[2])?0:1)' "$MOD_OUT" "$1"; }
 touch "$SANDBOX/.git/code-critic-mO1.lock"
 mod_run "$(bash_input '"git push origin x"' mO1)"
-mod_check 'armed: outbound git is left to the hook entry' is_quiet
+mod_check 'armed: outbound git is denied by the mod' "is_block 'remote-mutating git'"
 check 2 'armed: the hook entry still blocks outbound git' "$(bash_input '"git push origin x"' mO1)"
 mod_run "$(bash_input '"gh pr list"' mO1)"
 mod_check 'armed: the one-shot was not spent by the outbound-git call' "is_nudge 'github-worker'"
 rm -f "$SANDBOX/.git/code-critic-mO1.lock"
+
+echo "=== mod mode: destruction gate and subagent grants ==="
+mod_run '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"},"agent_id":"w1","agent_type":"critic-worker","cwd":"'"$SANDBOX"'","session_id":"mD1"}'
+mod_check 'worker destructive git denied' "is_block 'destruction gate'"
+mod_run '{"tool_name":"Bash","tool_input":{"command":"git worktree remove --force /x"},"agent_id":"w1","agent_type":"critic-worker","cwd":"'"$SANDBOX"'","session_id":"mD1"}'
+mod_check 'worker forced worktree removal denied' "is_block 'destruction gate'"
+mod_run '{"tool_name":"Bash","tool_input":{"command":"git clean -fd"},"agent_id":"r1","agent_type":"code-reviewer-general","cwd":"'"$SANDBOX"'","session_id":"mD1"}'
+mod_check 'reviewer destructive git denied' "is_block 'destruction gate'"
+mod_run '{"tool_name":"mcp__plugin_github-pr-toolkit_github__pull_request_read","tool_input":{},"agent_id":"w1","agent_type":"critic-worker","cwd":"'"$SANDBOX"'","session_id":"mD1"}'
+mod_check 'worker toolkit MCP granted' "is_grant 'GitHub MCP delegation'"
+mod_run '{"tool_name":"Bash","tool_input":{"command":"git diff origin/main"},"agent_id":"r1","agent_type":"code-reviewer-all","cwd":"'"$SANDBOX"'","session_id":"mD1"}'
+mod_check 'reviewer read-only git granted' "is_grant 'read-only inspection'"
+mod_run '{"tool_name":"Bash","tool_input":{"command":"gh issue create -R o/r -t x -b y"},"agent_id":"w1","agent_type":"github-pr-toolkit:github-worker","cwd":"'"$SANDBOX"'","session_id":"mD1"}'
+mod_check 'github-worker issue write granted' "is_grant 'gh issue create'"
+mod_run '{"tool_name":"Bash","tool_input":{"command":"npm test"},"agent_id":"r1","agent_type":"code-reviewer-general","cwd":"'"$SANDBOX"'","session_id":"mD1"}'
+mod_check 'reviewer npm test: neither granted nor denied' is_quiet
+mod_run '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"},"agent_id":"g1","agent_type":"general-purpose","cwd":"'"$SANDBOX"'","session_id":"mD1"}'
+mod_check 'non-plugin subagent: untouched' is_quiet
+
+# The merge gate must answer in mod mode: organization-managed Claude Code skips a
+# user-installed plugin's classic hook entries and runs only the mod.
+echo "=== mod mode: the merge gate answers {\"deny\":…} (managed installs run only the mod) ==="
+is_deny() { [ "$MOD_RC" = 0 ] && node -e 'const o=JSON.parse(process.argv[1]); process.exit(Object.keys(o).join()==="deny"&&o.deny.includes("merge gate")?0:1)' "$MOD_OUT"; }
+mod_run '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"},"agent_id":"w1","agent_type":"critic-worker","cwd":"'"$SANDBOX"'","session_id":"mM1"}'
+mod_check 'critic-worker gh pr merge, unarmed: denied' is_deny
+mod_run '{"tool_name":"mcp__plugin_github-pr-toolkit_github__merge_pull_request","tool_input":{},"agent_id":"w1","agent_type":"github-pr-toolkit:github-worker","cwd":"'"$SANDBOX"'","session_id":"mM1"}'
+mod_check 'github-worker MCP merge, unarmed: denied' is_deny
+mod_run '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"},"agent_id":"w1","agent_type":"general-purpose","cwd":"'"$SANDBOX"'","session_id":"mM1"}'
+mod_check 'non-plugin subagent merge, unarmed: quiet' is_quiet
+touch "$SANDBOX/.git/code-critic-mM2.lock"
+mod_run "$(bash_input '"gh pr merge 5 --squash"' mM2)"
+mod_check 'armed: main agent merge gets the ordinary one-time nudge, not a deny' "is_nudge 'github-worker'"
+rm -f "$SANDBOX/.git/code-critic-mM2.lock"
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

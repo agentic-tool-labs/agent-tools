@@ -18,6 +18,14 @@ review. Follow the steps below in order.
   review — `critic-worker` owns worktree and commit/push sequencing. *This* half is
   review-scoped and applies to THIS session only, which is why ordinary committing works
   again the moment the review ends.
+- **You never merge the PR on your own initiative — and never offer or suggest one.**
+  Posting the review (G7) and the closing summary END the run. Not because the review
+  came back clean, every comment posted, or the fixes were pushed. Merging is the
+  user's decision. Only if the USER explicitly asks for the merge do you run it — and you
+  run it YOURSELF (it goes through their permission prompt); never dispatch a merge to a
+  worker. This is the ONE exception to "you never call GitHub" above: the workers cannot
+  merge, so a merge the user asked for is yours to run. The guard hook denies merges to
+  the plugin's workers and review agents.
 - **You generate all diffs yourself** with read-only git — `git fetch` and
   `git diff`/`log`/`status`/`show` are allowed to you, and `Read` on files is fine.
   **Never delegate diff generation to the worker and never review a diff you did not
@@ -1955,6 +1963,10 @@ metadata verbatim, `not reported` where a result carried none, `not measurable` 
 yourself and the advisor, and a retry dispatch shown as its own line rather than folded
 into the first. Then append the run report's `## Outcome` (L4.0) and print its path
 after the block.
+
+**The run ends here.** Do NOT merge the PR, enable auto-merge, or approve it — and do
+not ask whether to. A merge is the user's decision, outside this flow; if they ask for
+one, you run it yourself, never through a worker (see Hard invariants).
 
 ---
 

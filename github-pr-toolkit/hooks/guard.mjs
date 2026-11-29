@@ -44,6 +44,8 @@
 //     - destructive git (worktree remove/prune, reset --hard, clean, checkout,
 //       branch -D, push --force, commit --amend, rebase, stash, gc, reflog …)
 //     - recursive/forced `rm`, `rmdir`, `find -delete`
+//     - merging a PR (`gh pr merge`, `gh api …/pulls/N/merge`, the GraphQL
+//       merge mutations, any merge / auto-merge MCP tool) — see MERGE GATE
 //     - `git worktree remove` is allowed ONLY for a path this plugin recorded
 //       creating, and NEVER with `--force`.
 //
@@ -90,12 +92,12 @@
 // ignores a lock older than MAX_AGE_MS so a crashed run can't silently block a
 // future session that reuses the ID.
 //
-// MOD MODE: the two one-time nudges (the first-GitHub-call stop and the assessing
+// MOD MODE: every hard block (merge gate, destruction gate, outbound git) is
+// answered as `{"deny": text}` and every subagent grant as `{"allow": reason}`
+// (see block/grant). Besides those, the two one-time nudges (the first-GitHub-call stop and the assessing
 // gate's run-code nudge) are delivered by the mod in hooks/register.ts, which runs
 // this script as `--mod-nudge` and shows the answer as the tool's result instead
-// of a PreToolUse hook error. In that mode the script prints `{"nudge": text}`
-// for those two and nothing else: subagent grants, the destruction gate and the
-// outbound-git block stay with the hook entry. Each mod run refreshes the
+// of a PreToolUse hook error, as `{"nudge": text}`. Each mod run refreshes the
 // session's beacon file; the hook entry skips the first-call stop only while the
 // beacon is under BEACON_TTL_MS old, so a mod that stopped answering hands it
 // back within that window. The assessing nudge never stands down: the mod's cwd
@@ -173,6 +175,31 @@ const STOP_REASON =
   'To run this yourself instead, re-run it unchanged; nothing will be held again ' +
   'this session.';
 const MOD_MODE = process.argv.includes('--mod-nudge');
+
+// Every hard decision goes through these two, so the hook entry and the mod
+// (hooks/register.ts) enforce the same rules. The mod matters on its own:
+// organization-managed Claude Code skips a user-installed plugin's classic hook
+// entries and runs only its mod. In mod mode a block prints `{"deny": text}` and
+// a grant `{"allow": reason}`, which the mod answers from tool.call / tool.check.
+function block(message) {
+  if (MOD_MODE) {
+    process.stdout.write(JSON.stringify({ deny: message }));
+    process.exit(0);
+  }
+  process.stderr.write(message);
+  process.exit(2);
+}
+
+function grant(reason) {
+  process.stdout.write(
+    JSON.stringify(
+      MOD_MODE
+        ? { allow: reason }
+        : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: reason } }
+    )
+  );
+  process.exit(0);
+}
 const BEACON_TTL_MS = 30_000;
 const BEACON_DIR = join(tmpdir(), 'github-pr-toolkit-mod-active');
 const STOP_NOTICE =
@@ -261,6 +288,40 @@ function readInput() {
   }
 }
 
+// Armed for THIS session (session-named lock), or for everyone (bare legacy
+// lock, written when the arming step had no session id)?
+function reviewArmed() {
+  return (
+    (input.session_id &&
+      lockActive(input.cwd, `code-critic-${input.session_id}.lock`)) ||
+    lockActive(input.cwd, 'code-critic.lock')
+  );
+}
+
+const MERGE_DENIED =
+  'github-pr-toolkit merge gate: merging a pull request is the USER\'s decision. ' +
+  'This plugin\'s workers and review agents never merge or enable auto-merge. ' +
+  'Do NOT reword this or route it through another tool: return ' +
+  '"refused: merge is not a worker operation — surface to the user". If the ' +
+  'user wants the PR merged, the main agent does it, not a worker. ';
+
+// True if this call merges a PR (or queues an auto-merge): a GitHub MCP merge
+// tool, `gh pr merge`, or `gh api` against the REST merge endpoint or the
+// GraphQL merge mutations.
+function mergeDenial(toolName, command) {
+  if (/^mcp__(plugin_github-pr-toolkit_github|github)__/.test(toolName)) {
+    return /merge_pull_request|auto_?merge/i.test(toolName);
+  }
+  if (toolName !== 'Bash') return false;
+  if (/mergePullRequest|enablePullRequestAutoMerge/.test(command)) return true;
+  return commands(command).some(
+    (c) =>
+      c.head === 'gh' &&
+      ((c.args[0] === 'pr' && c.args[1] === 'merge') ||
+        (c.args[0] === 'api' && c.args.some((a) => /\/pulls\/[^/\s]+\/merge\b/.test(a))))
+  );
+}
+
 function lockActive(cwd, name) {
   try {
     const st = statSync(join(cwd || process.cwd(), '.git', name));
@@ -277,6 +338,25 @@ const cmd = (input.tool_input && input.tool_input.command) || '';
 
 const isToolkitMcp = /^mcp__plugin_github-pr-toolkit_github__/.test(tool);
 
+// MERGE GATE — a merge is the user's call, never a delegate's. Denied to this
+// plugin's own agents (critic-worker, github-worker, code-reviewer-*), armed or
+// not. The main agent is NOT gated: when the user asks for a merge, the main
+// agent runs it itself under the user's own permission rules (prose in
+// commands/code-critic.md keeps it from merging unasked). It runs first, ahead of
+// the subagent grants, which would otherwise allow a merge MCP tool by name.
+// It answers in BOTH modes: under organization-managed Claude Code a
+// user-installed plugin's classic hook entries are skipped and only the mod
+// (hooks/register.ts) runs, so a gate that lived only in the hook entry would
+// not exist there. Where both run, the mod answers first and the entry never
+// sees the call; denying twice is harmless.
+if (
+  mergeDenial(tool, cmd) &&
+  (/(^|:)(github-worker|critic-worker)$/.test(input.agent_type || '') ||
+    isPluginReviewer(input.agent_type))
+) {
+  block(MERGE_DENIED + `Blocked: \`${tool === 'Bash' ? cmd : tool}\``);
+}
+
 // Subagents (they carry agent_id) are the delegates. For THIS PLUGIN'S workers,
 // actively GRANT the GitHub MCP tools — plugin agents' `permissionMode:
 // bypassPermissions` frontmatter is not supported in plugin-shipped agents (documented
@@ -285,7 +365,6 @@ const isToolkitMcp = /^mcp__plugin_github-pr-toolkit_github__/.test(tool);
 // without this grant a non-interactive worker's calls auto-deny. Any other
 // subagent falls through to the normal permission flow.
 if (input.agent_id) {
-  if (MOD_MODE) process.exit(0);
   const worker = /(^|:)(github-worker|critic-worker)$/.test(
     input.agent_type || ''
   );
@@ -304,7 +383,7 @@ if (input.agent_id) {
   if (tool === 'Bash' && (worker || isPluginReviewer(input.agent_type))) {
     const denial = destructiveDenial(cmd, input.cwd);
     if (denial) {
-      process.stderr.write(
+      block(
         `github-pr-toolkit destruction gate: ${denial} A dispatched task does ` +
           'not carry authority to destroy state — nothing reliably shows a ' +
           'delegated command to a human before it runs. Do NOT reword this, split ' +
@@ -313,7 +392,6 @@ if (input.agent_id) {
           'would destroy, and let them decide. ' +
           `Blocked: \`${cmd}\``
       );
-      process.exit(2);
     }
     if (worker) recordWorktreeAdds(cmd, input.cwd, input.session_id);
   }
@@ -322,31 +400,11 @@ if (input.agent_id) {
   // tools, so `gh issue create|comment` is github-worker's only path to them.
   // Granted only as one plain command, nothing chained or substituted.
   if (tool === 'Bash' && input.agent_type === 'github-pr-toolkit:github-worker' && isIssueWriteGh(cmd)) {
-    process.stdout.write(
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'PreToolUse',
-          permissionDecision: 'allow',
-          permissionDecisionReason:
-            'github-pr-toolkit github-worker — gh issue create/comment, which the MCP endpoint does not carry',
-        },
-      })
-    );
-    process.exit(0);
+    grant('github-pr-toolkit github-worker — gh issue create/comment, which the MCP endpoint does not carry');
   }
 
   if (isToolkitMcp && worker) {
-    process.stdout.write(
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'PreToolUse',
-          permissionDecision: 'allow',
-          permissionDecisionReason:
-            'github-pr-toolkit worker subagent — GitHub MCP delegation is the intended path',
-        },
-      })
-    );
-    process.exit(0);
+    grant('github-pr-toolkit worker subagent — GitHub MCP delegation is the intended path');
   }
   // The per-category review subagents (code-critic L4) need the same active
   // grant for their READ-ONLY git Bash — their `permissionMode` frontmatter is
@@ -361,17 +419,7 @@ if (input.agent_id) {
   // normal flow (auto-deny), which enforces the static review by construction.
   const reviewer = isPluginReviewer(input.agent_type);
   if (reviewer && tool === 'Bash' && isReviewerSafeBash(cmd)) {
-    process.stdout.write(
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'PreToolUse',
-          permissionDecision: 'allow',
-          permissionDecisionReason:
-            'github-pr-toolkit review subagent — read-only inspection Bash for the static review pass',
-        },
-      })
-    );
-    process.exit(0);
+    grant('github-pr-toolkit review subagent — read-only inspection Bash for the static review pass');
   }
 
   process.exit(0);
@@ -394,12 +442,7 @@ const covered =
   (tool === 'Bash' && isGhBlocked(cmd));
 
 // The Bash rules below apply only during an active code-critic review.
-// Armed for THIS session (session-named lock), or for everyone (bare legacy
-// lock, written when the arming step had no session id)?
-const armed =
-  (input.session_id &&
-    lockActive(input.cwd, `code-critic-${input.session_id}.lock`)) ||
-  lockActive(input.cwd, 'code-critic.lock');
+const armed = reviewArmed();
 
 // Assessment gate. Independent of the outbound lock: only while the `.assessing`
 // marker is live (step 0 → the user has chosen how to proceed at L6/G6). Before
@@ -460,15 +503,13 @@ const isOutboundGit =
   /(^|[\s;&|(])git\s+(push|commit|worktree|pull)\b/.test(cmd);
 
 if (isOutboundGit) {
-  if (MOD_MODE) process.exit(0); // the hook entry blocks it; the one-time stop stays unspent
-  process.stderr.write(
+  block( // before the one-time stop, so a blocked call leaves it unspent
     'code-critic guard: the main agent must not run remote-mutating git during a ' +
       'review. Delegate this to the `critic-worker` Haiku subagent via the Task ' +
       'tool — worktree checkout and any commit/push go through the worker. ' +
       '(git fetch/diff/log/status/show are allowed — generate diffs yourself.) ' +
       `Blocked: \`${cmd}\``
   );
-  process.exit(2);
 }
 
 if (covered) stopOnce(input.session_id);

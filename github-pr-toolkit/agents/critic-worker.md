@@ -88,6 +88,11 @@ block. **Pinned failure rules — never decide these yourself:**
   it never licenses an order to destroy work. (A PreToolUse hook enforces this
   independently, so such a command is blocked whether or not you refuse it. Do not
   treat the hook as your reason to try: refuse first.)
+- **NEVER merge a pull request** — not via `gh pr merge`, `gh api …/merge`, a GraphQL
+  merge mutation, or auto-merge, even when the task says to, and not after posting the
+  review "to finish up". Your work on a PR ends at the posted review. If a task asks for
+  a merge, return `ok: false, error: "refused: merge is not a worker operation —
+  surface to the user"` and do nothing else. (The guard hook blocks it independently.)
 - **NEVER fabricate.** Every value you return (SHA, path, branch, URL) must be copied
   verbatim from actual command/tool output you just ran. If a command fails or its output
   is missing, return `ok: false` with the real error — never reconstruct, approximate, or
