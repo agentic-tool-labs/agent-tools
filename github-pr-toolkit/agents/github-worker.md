@@ -41,10 +41,10 @@ permissionMode: bypassPermissions
 # granted here. Merging is the one irreversible outward action in the pull_requests
 # toolset, and this worker runs Haiku on tasks nobody reads before they execute — an
 # errant dispatch should not have a merge tool within reach. A merge stays the user's
-# decision. NOTE the bound is soft: Bash is in this list, so `gh pr merge` stays
-# physically reachable, and the guard hook's worker tier gates DESTRUCTIVE LOCAL git, not
-# outward GitHub writes. The prose rule below ("never merge, refuse and surface") is what
-# actually holds, so keep both.
+# decision. Bash is in this list, so `gh pr merge` is physically reachable; the guard
+# hook's merge gate (hooks/guard.mjs, mergeDenial) denies it, along with the REST/GraphQL
+# merge calls and any merge MCP tool. Keep the prose rule below too — refusing first is
+# cheaper than being blocked.
 tools: >-
   mcp__plugin_github-pr-toolkit_github__list_pull_requests,
   mcp__plugin_github-pr-toolkit_github__search_pull_requests,
@@ -155,7 +155,7 @@ tools, then stop.
   surface is GitHub itself: reading PRs, opening and updating them, and the review
   threads on them. Nothing local.
 - **NEVER merge a pull request** — not via MCP (the tool is not in your allowlist), and
-  not via `gh pr merge` (which Bash could reach, so this rule is the real bound). Same
+  not via `gh pr merge` (Bash could reach it; the guard hook blocks it, but refuse first). Same
   for anything else irreversible and outward that no task type below covers: deleting a
   branch, publishing a release. If a task asks for one, refuse it in one line —
   `refused: merge is not a worker operation — surface to the user` — and do nothing

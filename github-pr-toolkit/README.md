@@ -20,6 +20,22 @@ it tracks all of that as a task list. The assessment runs on a model you pick
 rooted in the repo: an agent-hierarchy peer, an agent-teams teammate, or a
 Herdr pane agent.
 
+Before any comment is weighed, it works out what the PR is for. It builds an
+intent brief from what you've said in the session, the PR description, commit
+messages, linked tickets (Linear, Jira or GitHub issues, when a tracker is
+connected), and the designs and ADRs they cite, and shows it to you. Review
+threads are never a source, since they are the claims being judged. Every
+comment is then checked against the brief:
+
+- A comment that would undo or reverse the goal is an intent conflict. It is
+  never proposed as a plain fix and never applied by "Auto-address all".
+- Each conflict is shown with the line of the brief it breaks, and only your
+  explicit choice for that thread applies it.
+- With no ticket, description or doc to go on, it asks you once for a ticket, a
+  link or a one-line goal before assessing anything.
+
+Add sources with `--intent <ticket|URL|path>`.
+
 ### `/code-critic`
 
 Writes an adversarial review of a local diff or a GitHub PR. The first
@@ -56,10 +72,14 @@ It's also built to be thorough:
   are sent back to it. Large diffs are split across several reviewers.
 - **Verification.** A read-only verifier checks every graded finding and refutes it
   only by quoting the code that disproves it.
-- **Intent.** The review checks the change against what it was meant to do: the PR
-  description, linked tickets (Linear, Jira or GitHub issues, when a tracker is
-  connected), and the specs and ADRs they cite. Add more sources with
-  `--intent <ticket|URL|path>`.
+- **Intent.** The review checks the change against what it was meant to do: what
+  you've said in the session, the PR description, commit messages, linked tickets
+  (Linear, Jira or GitHub issues, when a tracker is connected), and the specs and
+  ADRs they cite. Add more sources with `--intent <ticket|URL|path>`.
+  - The brief is shown before the review starts and saved under
+    `.git/code-critic/`, so a follow-up review or `/resolve-pr-comments` reuses it.
+  - A finding whose fix would reverse the stated intent is listed apart as an
+    intent conflict. It is never fixed or posted as part of a batch.
 - **Memory between runs.** A per-branch findings ledger under `.git/code-critic/`,
   which also holds the PR's existing review comments, means each later run looks only
   for what earlier runs missed. `--fresh` ignores it for one run.
@@ -369,6 +389,7 @@ anything's missing, walks you through the fix before doing any work.
 /resolve-pr-comments            # asks which PR (defaults to this repo's remote)
 /resolve-pr-comments 123        # target PR #123
 /resolve-pr-comments <PR URL>
+/resolve-pr-comments 123 --intent ENG-456   # add a ticket, URL or doc path as intent
 ```
 
 Or just ask in plain language, like *"resolve the unresolved review comments

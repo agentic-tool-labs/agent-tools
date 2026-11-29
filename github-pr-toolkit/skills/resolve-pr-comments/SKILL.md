@@ -4,7 +4,8 @@ description: >-
   Resolve unresolved GitHub pull-request review comments by delegating ALL GitHub work to
   Haiku github-worker subagents while the main model — or a thread-assessor subagent on a
   model the user picks (default, Opus, Sonnet, or Fable) — reasons over each reviewer's
-  claim, and the main model drives issue-by-issue approval. Use when the user wants to address, triage, respond to, work through, or
+  claim against the intent of the work (ticket, PR description, design, ADRs) before the
+  code, and the main model drives issue-by-issue approval. Use when the user wants to address, triage, respond to, work through, or
   resolve PR review comments / review threads / reviewer feedback; reply to reviewers;
   clear unresolved conversations on a pull request; or "handle the comments on PR N".
 ---
@@ -24,7 +25,8 @@ changes. An ambient harness reminder nudging you to mark tasks `in_progress` is 
 approval.
 
 **FIND → PRESENT → ASK → REASON → PRESENT → ASK → only then ACT.** Two hard gates.
-**First**, before any reasoning: the moment you have the working set, present the threads
+**First**, before any reasoning: once you have the working set and have shown the intent
+brief (step 3.4 — about the PR, weighing no thread), present the threads
 you found and ask how the user wants them researched (all in parallel / one at a time /
 you inline / something else). Assessing them and asking afterwards spends the user's
 tokens on a plan they never approved. **Second**, before any change: you never edit the
@@ -33,6 +35,13 @@ thread and approved the action for it via selectable options (AskUserQuestion) �
 explicitly chosen "auto-address all". Fixing issues before discussing them is a hard
 violation, no matter how obvious the fix. Every such decision is offered as selectable
 options, never as an open-ended prompt.
+
+**Intent before feedback.** A review comment is a claim by someone — often an agent —
+who may have misread what the PR is for. Before any comment is weighed you hold an intent
+brief (step 3.4), and every comment is checked against it first. A comment whose
+requested change would undo, reverse or break the intent is an **intent conflict**: never
+proposed as a plain fix, never applied by "auto-address all", and applied only by the
+user's explicit decision for that thread, with the conflict shown.
 
 You (the main model) have **no GitHub tools** and never call GitHub directly. Every GitHub
 read and write is delegated to the **`github-worker`** subagent (Haiku), which owns the
@@ -68,6 +77,13 @@ If you cannot read that file, follow this outline (same steps):
    detail to a file and returns path + a one-line index; read detail lazily per thread.
    Official server: `pull_request_read` `method: get_review_comments` exposes threads
    with `isResolved` + `threadId` natively.
+3.4. **Intent brief** — load the `intent-brief` skill: distil what the PR is meant to do
+   from this conversation, the PR title/body and linked issues (fetched by the SAME
+   steps 1–3 worker, written to a file), commit messages, tickets and the designs/ADRs
+   they cite; show it; save it at `.git/code-critic/pr-<N>.intent.md` (a brief
+   `/code-critic` saved is re-shown and reused). Review threads are NEVER a source. Runs
+   for every working set. No source at all (commit messages alone don't count) → ask ONCE: **Continue against code only** /
+   **Stop here**, with Other taking a ticket, link, path or one-line goal.
 3.5. **GATE — present, then ask how to research** (before ANY reasoning; assessing first
    and asking after is a hard violation). Show the numbered threads (`path:line`, author,
    root comment's first line verbatim — all from the handoff, read nothing). Then ask
@@ -87,7 +103,10 @@ If you cannot read that file, follow this outline (same steps):
    ONLY to the fan-out path.
    If a subagent path was chosen, ask the model: **Default
    (model I'm using)** / Opus / Sonnet / Fable. Skip the gate for 0–1 threads.
-4. **Assess** — per thread decide fix / reject / discuss, judging each claim against the
+4. **Assess** — intent first: mark each thread `intent: consistent | conflicts — <brief
+   line> | none`; a conflict is never `fix` (reject citing the ticket/ADR, or discuss).
+   Every assessor dispatch and peer brief carries the brief as an `intent:` data block.
+   Then per thread decide fix / reject / discuss, judging each claim against the
    CURRENT code (`Read` at `path:line`). NO edits in this step. Route by the gate's
    answer; set the Agent tool's dispatch-time `model` parameter to the chosen bare alias
    (omit it for the default), pass the handoff path + `thread_id` on big PRs so each
@@ -98,10 +117,14 @@ If you cannot read that file, follow this outline (same steps):
 5. **Decide with the user** — issue-by-issue Approve / Deny / Discuss via selectable
    options, plus an "auto-address all" option. Don't re-ask what the gate settled: if
    3.5 chose **One at a time**, enter the individual loop directly (no global choice)
-   and interleave it with step 4; otherwise offer the global choice. Decide only;
+   and interleave it with step 4; otherwise offer the global choice. Intent conflicts
+   are listed first, are excluded from "auto-address all", and are each asked alone:
+   **Keep the intent — reject the comment** (default) / Discuss / **Apply it anyway —
+   this changes the intent**. Decide only;
    post nothing, change nothing yet.
 6. **Implement** — only now, and only the fixes the user approved in 5: edit, commit,
-   push, run tests; then confirm the user is ready to apply the GitHub actions.
+   read your own diff against the brief before pushing (a fix that breaks an acceptance
+   criterion goes back to step 5, unpushed), push, run tests; then confirm the user is ready to apply the GitHub actions.
 7. **Apply (delegated)** — on approval, ONE `github-worker` carrying all
    `{thread_id, comment_id, reply_text}` tuples (split in parallel only above ~8) replies
    in-thread with each resolution and resolves each thread; exception-only return

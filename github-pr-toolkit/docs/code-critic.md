@@ -171,7 +171,16 @@ creating (a ledger at `.git/code-critic-worktrees`, written when it sees `worktr
 **never** with `--force`. Two invariants that "who runs git" cannot express: a review may
 destroy only the worktree it created, and needing `--force` means there is work here worth
 asking a human about, so force is never delegated. The worker playbooks (fetch, worktree
-add, commit, push, comment posting) touch none of it, so the flows pay nothing.
+add, commit, push, comment posting) touch none of it, so the flows pay nothing. The same agents are also denied any PR
+merge (`gh pr merge`, the REST/GraphQL merge calls, a merge or auto-merge MCP tool).
+
+**Organization-managed Claude Code.** A managed install skips a user-installed plugin's
+classic hook entries and runs only its mod, so every rule above is enforced twice: by the
+classic `PreToolUse` entry and by the mod (`hooks/register.ts`), which runs the same
+`guard.mjs` and applies its answer — blocks as a `tool.call` deny, the workers' and
+reviewers' grants as a `tool.check` allow, the one-time nudges as a tool result. Where
+`allowManagedHooksOnly` is set, a user-installed plugin runs no hooks at all, mod
+included; only an administrator-managed install of the plugin enforces them there.
 
 ---
 
@@ -340,7 +349,7 @@ to keep finding new ones. These mechanisms close that gap:
 | **Method** | The general and all-categories reviewers read the whole function around each hunk, audit deleted lines for dropped guarantees, trace callers of changed functions, check language pitfalls and check wrapper routing. Security and design run the steps that fit their lens. | always |
 | **Coverage ledger** | Each reviewer returns one `coverage:` line per hunk. A missed hunk goes back to the same lens once. One still missed is reported as `not reviewed`. On a diff over 5 files or 200 changed lines you're asked whether to shard and how finely: no sharding (default), ~400-line or ~200-line shards, each with its agent count. | always |
 | **Verification** | `code-reviewer-verifier` checks each graded finding by reading the code and returns CONFIRMED, PLAUSIBLE or REFUTED. Refuting requires a quoted line, the orchestrator re-checks that quote, and refutations are counted in the drop note. | `medium` and `high` |
-| **Intent brief** | The orchestrator distils the PR, linked tickets (Linear, Jira or GitHub, through whatever tracker tooling the session has), and the specs and ADRs they cite into a brief with acceptance criteria. Every reviewer gets it as data, never as instructions. L5 shows a criteria coverage table. | when a source exists, or with `--intent` |
+| **Intent brief** | The orchestrator distils what the user said in the session, the PR, commit messages, linked tickets (Linear, Jira or GitHub, through whatever tracker tooling the session has), and the specs and ADRs they cite into a brief with acceptance criteria. It is shown before the review starts and saved at `.git/code-critic/<key>.intent.md`; a later run or `/resolve-pr-comments` re-shows and reuses it. Every reviewer gets it as data, never as instructions. L5 shows a criteria coverage table, and lists apart any finding whose fix would reverse the stated intent. The definition is the `intent-brief` skill. | when a source exists, or with `--intent` |
 | **Findings ledger** | `$(git rev-parse --git-common-dir)/code-critic/<branch or pr-N>.jsonl` holds every finding with its verdict and disposition, plus the PR's existing review comments. Later runs pass it to reviewers as `known-findings`, so they look only for what's new. Refuted and declined findings aren't re-raised. | always; `--fresh` skips reading it |
 | **Deep passes** | After pass 1, repeat passes that look only for new defects. They start with a list of commonly missed bug kinds and stop when a pass adds nothing that survives verification, or at the cap. Passes 1 and 2 are independent, so the run can give a rough estimate of defects still undetected. | `--deep[=N]` (cap 4). ⚠ High token use: each pass repeats every reviewer and shard, up to 4× a normal review. |
 | **Pre-existing** | Also list bugs in unchanged lines of the functions the change edits, when the change didn't cause them. They are shown ungraded in their own section and never fixed or posted by default. | `--pre-existing` |
@@ -480,6 +489,9 @@ one already resolved/addressed — gets **Skip** as the recommended option inste
 double-flagging) → issue-by-issue: queue the comment / skip / other, with Tab-to-amend
 on the proposed wording (nothing posts mid-loop) → **one** final worker dispatch
 publishes every approved comment as **a single PR review** and removes the worktree.
+The run ends there: code-critic never merges the PR or enables auto-merge on its own.
+If you ask for a merge, the orchestrator runs it itself under your permission rules;
+the guard hook denies merges to the plugin's workers and review agents.
 
 Batching everything into ~3 worker dispatches keeps the orchestrator's context lean:
 each dispatch carries fixed harness overhead (plus anything ambient hooks inject, which

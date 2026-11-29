@@ -242,8 +242,11 @@ Outline (same steps): **0** arm the session-named guard lock
 (`touch .git/code-critic-$CLAUDE_CODE_SESSION_ID.lock`) + pick mode (local vs GitHub PR) →
 **local:** declare the outcome (fix / report only / decide after — Tab 1 of the base
 ask) → choose base ref, level and Extras (`--deep`, `--pre-existing`, start fresh) → YOU fetch + generate per-file
-diffs vs `origin/<base>`, including uncommitted work → YOU build the intent brief (PR,
-tickets, cited specs and ADRs; reviewers get it as data) and load the `.git/code-critic/`
+diffs vs `origin/<base>`, including uncommitted work → YOU build the intent brief with the
+`intent-brief` skill (this conversation, PR, commits, tickets, cited specs and ADRs;
+shown to the user, saved at `.git/code-critic/<key>.intent.md` for a follow-up review;
+reviewers get it as data; a finding whose fix would reverse the intent is listed apart,
+never fixed or posted in a batch) and load the `.git/code-critic/`
 findings ledger →
 choose review categories (multi-select: general / security / design & architecture /
 rules & idioms adherence / performance / tests, plus opt-in UI/UX and Deployment;
@@ -282,4 +285,6 @@ edits, never delegated) / queue a comment instead / skip (user can Tab-amend pro
 wording; nothing posts or pushes mid-loop) → ONE final worker dispatch publishes the
 queue as ONE review and removes the worktree — in fix mode preceded by a confirmed
 COMMIT(+PUSH) dispatch, its SHA verified while the worktree still exists. Always remove
-the review marker on exit.
+the review marker on exit. **The run ends at the summary: never merge the PR (or
+enable auto-merge) after posting** — that is the user's call. If they ask, you run the
+merge yourself; the guard denies merges to the workers.
