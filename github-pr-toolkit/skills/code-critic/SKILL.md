@@ -174,6 +174,9 @@ shields.io badge (external request per comment; breaks air-gapped, camo can serv
 Emoji render the same in the web UI, email, the API, and a terminal. The severity WORD
 always accompanies the dot — colour alone never carries it. The banner is structural, so
 all three feedback tones emit it identically; in-session rendering keeps `[Critical]`.
+**Every posted body ENDS with the tag-line** `*— reviewed by code-critic*` — its own last
+line, after a blank line, on every comment or reply this flow posts to GitHub; also
+structural, and re-added if a user's edit drops it.
 
 **Feedback tone is a SETTING, never an ask:** `${user_config.review_tone}`. Resolve per the
 command file's FEEDBACK TONE section — explicit session instruction > `--tone` argument >
@@ -244,7 +247,9 @@ Outline (same steps): **0** arm the session-named guard lock
 ask) → choose base ref, level and Extras (`--deep`, `--pre-existing`, start fresh) → YOU fetch + generate per-file
 diffs vs `origin/<base>`, including uncommitted work → YOU build the intent brief with the
 `intent-brief` skill (this conversation, PR, commits, tickets, cited specs and ADRs;
-shown to the user, saved at `.git/code-critic/<key>.intent.md` for a follow-up review;
+shown to the user BEFORE the wizard and anything is reviewed — a two-to-four sentence
+intent summary first, inferred from the diff and labelled so when no source exists;
+saved at `.git/code-critic/<key>.intent.md` for a follow-up review;
 reviewers get it as data; a finding whose fix would reverse the intent is listed apart,
 never fixed or posted in a batch) and load the `.git/code-critic/`
 findings ledger →

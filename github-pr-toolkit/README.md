@@ -59,8 +59,9 @@ merges.
 Findings are sorted by severity and tracked as a task list, and nits get
 batched into a single question. You can fix things locally, or post inline
 comments as one review. Each posted comment opens with a colour-coded severity
-banner (🔴 CRITICAL … ⚪ NIT) and uses the feedback tone you've configured
-(terse, balanced, or suggestion). The review level
+banner (🔴 CRITICAL … ⚪ NIT), uses the feedback tone you've configured
+(terse, balanced, or suggestion), and ends with the tag-line
+*— reviewed by code-critic*. The review level
 (`--level low|medium|high`, default `medium`) decides what happens to a finding that
 isn't material.
 
@@ -76,6 +77,9 @@ It's also built to be thorough:
   you've said in the session, the PR description, commit messages, linked tickets
   (Linear, Jira or GitHub issues, when a tracker is connected), and the specs and
   ADRs they cite. Add more sources with `--intent <ticket|URL|path>`.
+  - Every run opens with a short summary of what the change is for, before
+    anything is reviewed. With no description, ticket or spec, the summary is
+    inferred from the diff and says so.
   - The brief is shown before the review starts and saved under
     `.git/code-critic/`, so a follow-up review or `/resolve-pr-comments` reuses it.
   - A finding whose fix would reverse the stated intent is listed apart as an

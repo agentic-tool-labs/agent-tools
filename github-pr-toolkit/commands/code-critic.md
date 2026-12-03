@@ -64,6 +64,13 @@ review. Follow the steps below in order.
   verifier pass, which tests a finding by READING the code, is part of the static review
   and is not self-verification. Running code is still a hard violation, and an `.assessing`-scoped guard hook blocks
   code-running Bash (tests, builds, interpreters — once per command, with a nudge) until the user chooses how to proceed.
+- **The user sees what the change is FOR before anything is reviewed.** Every run, both
+  flows, with or without a ticket: L2.5's intent summary is shown before L3's wizard, and
+  no reviewer, advisor, peer or pass of your own starts until it has been. A run that
+  reaches L4 without having shown it has skipped a step — go back and show it.
+- **Every comment code-critic posts to GitHub ends with the tag-line**
+  `*— reviewed by code-critic*`, on its own last line (see "In a POSTED PR comment"). No exceptions for
+  tone, severity, a user-amended wording, or a reply to an existing thread.
 
 ## Dispatch discipline (context economy — applies to EVERY worker dispatch)
 
@@ -278,13 +285,23 @@ You supply:
 - **`--intent`** values, and `--fresh`, which rebuilds the brief instead of reusing a
   saved one. The file is still written.
 
-The brief is shown to the user in one block before L4.0's plan, and L4.0 does not run
-until it has been shown. A saved brief from an earlier run is re-shown with its date,
+**Shown first, every run.** The skill's intent summary — two to four plain sentences on
+what this change is for — leads the block, with the brief's cited lines under it. Show it
+here, before L3's wizard and so before anything is reviewed; L3 does not start until it
+has been shown. A saved brief from an earlier run is re-shown with its date,
 commit and sources, never reused silently.
 
-**No source at all:** the dispatch carries `intent: none` and the L5 summary says
-`reviewed against code only — no PR, ticket or spec found; pass --intent next time`.
-Do not add an ask for it, because the wizard's tabs are full. Save nothing.
+**No source at all:** the user still gets a summary before the review. Write the two to
+four sentences from the diff and the commit messages, and head them `Intent — inferred
+from the diff and commit messages; no PR description, ticket or spec found`, so the user
+can correct it. If they do, what they say is a source (`user, this session`): build the
+brief from it and save it.
+- Uncorrected, an inferred summary is for the user only. It is never handed to a
+  reviewer and never saved: a goal read off the diff agrees with the diff by
+  construction, so reviewing against it proves nothing.
+- The dispatch carries `intent: none` and the L5 summary says `reviewed against code only
+  — no PR, ticket or spec found; pass --intent next time`.
+- Do not add an ask for it, because the wizard's tabs are full.
 
 ### L2.6 — Findings ledger (load)
 - **Path:** `$(git rev-parse --git-common-dir)/code-critic/<key>.jsonl`, where `<key>`
@@ -330,6 +347,11 @@ excluding the eight built-in slugs (the six defaults plus the opt-in `ui-ux` and
 type appears in your available-agents list (new files need a new/reloaded session) —
 if a file exists but the type isn't loaded, still offer the category and note that
 review of it will fall to the advisor/main-agent path this session.
+
+**Tab 1's question text opens with L2.5's intent summary**, verbatim, under its heading
+(`Intent — N sources`, or the `inferred` heading), before the question itself. Text
+printed earlier in the turn may not be on screen while a dialog is open, so the summary
+also rides in the first dialog the user reads. This adds no tab and no ask.
 
 **ONE AskUserQuestion. FOUR tabs. All four, in a single call:**
 
@@ -889,6 +911,8 @@ every agent` (when Tab 4 picked one and the worst case is over 12), `<c> categor
 one agent each`. Without any of them, leave the line out.
 
 **The plan counts agents. It never estimates tokens or time** (Review stats rule 1):
+- **Intent, first:** L2.5's intent summary, verbatim, with its heading. The user
+  approves the plan knowing what the change is for; a plan without it is not shown.
 - **Target:** base spec, files, changed lines, untracked files, level, intent source,
   known findings loaded from the ledger.
 - **Who and on what model:** the path; the Tab 4 alias or `session default`; each peer's
@@ -1401,7 +1425,7 @@ any prose**:
 | Low | 🔵 **LOW** |
 | Nit | ⚪ **NIT** |
 
-Full shape — banner, blank line, impact, blank line, action:
+Full shape — banner, blank line, impact, blank line, action, blank line, tag-line:
 
 ```
 🔴 **CRITICAL** — unchecked null deref on the new error path
@@ -1410,7 +1434,18 @@ Full shape — banner, blank line, impact, blank line, action:
 instead of returning the 503 the caller expects.
 
 Guard the return before `.parse()`.
+
+*— reviewed by code-critic*
 ```
+
+**Every posted body ends with the tag-line** `*— reviewed by code-critic*`, as its last
+line after a blank line. It tells a reader on GitHub, who was not in the session, that
+the comment came from an automated review.
+- It applies to everything this command posts to GitHub: an inline review comment, a
+  reply on an existing thread, and a review-level body if one is ever sent.
+- Like the banner it is structural. Tone never changes it, and a user who amends the
+  wording amends the prose above it; if their edit drops the line, put it back.
+- Exactly once per body, wording unchanged.
 
 **Why emoji rather than a GitHub alert or a badge image.** Alerts (`> [!CAUTION]`) are not
 verified to render in *inline review comments* — a sweep of ~10k such comments found zero
@@ -1867,7 +1902,8 @@ review comment actionable rather than an opinion. **Every body opens with the co
 severity banner** (🔴 **CRITICAL** / 🟠 **HIGH** / 🟡 **MEDIUM** / 🔵 **LOW** / ⚪ **NIT**)
 as its first line, above the prose — see "In a POSTED PR comment" under ALWAYS SHOW
 SEVERITY for the full shape and why it is emoji rather than an alert block or a badge
-image. **Draft the body in the resolved
+image. **Every body ends with the tag-line** `*— reviewed by code-critic*` as its last
+line (same section). **Draft the body in the resolved
 feedback tone** (see FEEDBACK TONE in L5) — these comments are the surface that tone
 exists for, since they are read by someone who wasn't in this session. The severity
 label, the `file:line`, and the impact line are identical in all three tones; only the
@@ -1914,7 +1950,9 @@ instead of N of each). Tell the user this up front.
 
 ## G7 — Publish the review & finish
 When every issue is queued or skipped, show the queue one last time (path:line + body
-per comment) and confirm posting. Then ONE `critic-worker` dispatch: *"BATCH-COMMENTS +
+per comment) and confirm posting. **Before the dispatch, check every queued body ends
+with the tag-line** `*— reviewed by code-critic*`, and append it to any that does not —
+the worker posts bodies verbatim, so this is the last place it can be added. Then ONE `critic-worker` dispatch: *"BATCH-COMMENTS +
 CLEANUP task — post these <N> comments as one review on PR #N: <the list>. Then remove
 the worktree at EXACTLY `<absolute path>`. If every comment posted, return
 `ok: <N> posted, <review_url>` + one `<path>:<line> <comment_url>` line per comment +

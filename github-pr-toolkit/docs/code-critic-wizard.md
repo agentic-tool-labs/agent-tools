@@ -29,7 +29,7 @@ only where this doc says so.
   │    Q4 Extras      (multi) deep ⚠ high token use │ pre-existing │ start fresh [only if a ledger exists]
   │    → refuse deep+low here
   │
-  ├─ (no ask) diff · intent brief shown · ledger loaded · peer discovery (peer-dispatch §1–§2)
+  ├─ (no ask) diff · intent summary + brief shown (repeated in ASK B Q1's text and atop the plan) · ledger loaded · peer discovery (peer-dispatch §1–§2)
   │
   ├─ ASK B  "What to review, and by whom"           (L3; split in two calls when customs exist)
   │    Q1 Categories  (multi) general │ security │ design │ adherence

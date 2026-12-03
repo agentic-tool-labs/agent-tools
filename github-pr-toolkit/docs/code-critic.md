@@ -349,7 +349,7 @@ to keep finding new ones. These mechanisms close that gap:
 | **Method** | The general and all-categories reviewers read the whole function around each hunk, audit deleted lines for dropped guarantees, trace callers of changed functions, check language pitfalls and check wrapper routing. Security and design run the steps that fit their lens. | always |
 | **Coverage ledger** | Each reviewer returns one `coverage:` line per hunk. A missed hunk goes back to the same lens once. One still missed is reported as `not reviewed`. On a diff over 5 files or 200 changed lines you're asked whether to shard and how finely: no sharding (default), ~400-line or ~200-line shards, each with its agent count. | always |
 | **Verification** | `code-reviewer-verifier` checks each graded finding by reading the code and returns CONFIRMED, PLAUSIBLE or REFUTED. Refuting requires a quoted line, the orchestrator re-checks that quote, and refutations are counted in the drop note. | `medium` and `high` |
-| **Intent brief** | The orchestrator distils what the user said in the session, the PR, commit messages, linked tickets (Linear, Jira or GitHub, through whatever tracker tooling the session has), and the specs and ADRs they cite into a brief with acceptance criteria. It is shown before the review starts and saved at `.git/code-critic/<key>.intent.md`; a later run or `/resolve-pr-comments` re-shows and reuses it. Every reviewer gets it as data, never as instructions. L5 shows a criteria coverage table, and lists apart any finding whose fix would reverse the stated intent. The definition is the `intent-brief` skill. | when a source exists, or with `--intent` |
+| **Intent brief** | The orchestrator distils what the user said in the session, the PR, commit messages, linked tickets (Linear, Jira or GitHub, through whatever tracker tooling the session has), and the specs and ADRs they cite into a brief with acceptance criteria, led by a two-to-four sentence summary of what the change is for. It is shown before the wizard and before anything is reviewed, every run; with no source, the summary is inferred from the diff, labelled as inferred, and not given to reviewers. The brief is saved at `.git/code-critic/<key>.intent.md`; a later run or `/resolve-pr-comments` re-shows and reuses it. Every reviewer gets it as data, never as instructions. L5 shows a criteria coverage table, and lists apart any finding whose fix would reverse the stated intent. The definition is the `intent-brief` skill. | when a source exists, or with `--intent` |
 | **Findings ledger** | `$(git rev-parse --git-common-dir)/code-critic/<branch or pr-N>.jsonl` holds every finding with its verdict and disposition, plus the PR's existing review comments. Later runs pass it to reviewers as `known-findings`, so they look only for what's new. Refuted and declined findings aren't re-raised. | always; `--fresh` skips reading it |
 | **Deep passes** | After pass 1, repeat passes that look only for new defects. They start with a list of commonly missed bug kinds and stop when a pass adds nothing that survives verification, or at the cap. Passes 1 and 2 are independent, so the run can give a rough estimate of defects still undetected. | `--deep[=N]` (cap 4). ⚠ High token use: each pass repeats every reviewer and shard, up to 4× a normal review. |
 | **Pre-existing** | Also list bugs in unchanged lines of the functions the change edits, when the change didn't cause them. They are shown ungraded in their own section and never fixed or posted by default. | `--pre-existing` |
@@ -408,6 +408,13 @@ non-material demotions batch in with the true-and-tiny Nits — same block, same
 None of this is licence to stay quiet. The bar decides what counts as a finding; it never
 justifies withholding or softening one that clears it, and severity is never graded down
 to look less noisy.
+
+### Posted comments end with a tag-line
+
+Every comment code-critic posts to GitHub — an inline review comment or a reply on an
+existing thread — ends with `*— reviewed by code-critic*` on its own last line, so a
+reader who was not in the session knows it came from an automated review. Tone never
+changes it, and it is put back if an edit to the wording drops it.
 
 ### Posted comments lead with a colour-coded severity banner
 
