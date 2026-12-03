@@ -153,7 +153,9 @@ orchestrator can avoid double-flagging:
   path (large PRs), write full thread detail there and return only the one-line index.
 
 **BATCH-COMMENTS** (GitHub PR flow) — post the orchestrator's list of inline review
-comments (each: exact `path`, `line`/`startLine`, `side`, `body`) as **ONE review**:
+comments (each: exact `path`, `line`/`startLine`, `side`, `body`) as **ONE review**.
+Post every `body` EXACTLY as given — every line, including its last line, the tag-line
+`*— reviewed by code-critic*`; never trim, reword or re-wrap it:
 - `pull_request_review_write (method: create)` to open ONE pending review →
   `add_comment_to_pending_review (owner, repo, pullNumber, path, line, side, subjectType:"line", body)`
   once per comment → ONE `pull_request_review_write (method: submit_pending, event:"COMMENT")`.
