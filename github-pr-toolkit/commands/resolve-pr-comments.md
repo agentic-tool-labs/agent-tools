@@ -18,8 +18,9 @@ pull-request review comments. Follow the steps below in order.
   needs, never the whole plan.
 - **FIND → PRESENT → ASK → REASON → PRESENT → ASK → only then ACT.** There are TWO
   gates, and both are hard:
-  1. **Before any reasoning** (Step 3.5) — once you have the working set and have shown
-     the intent brief (Step 3.4, which is about the PR and weighs no thread), present
+  1. **Before any reasoning** (Step 3.5) — once you have the working set and the user
+     has approved the intent brief and the scope it was read from (Step 3.4, which is
+     about the PR and weighs no thread), present
      the threads you found and ask how the user wants them researched (all in parallel /
      one at a time / you inline / something else) via selectable options. Assessing the
      threads and asking afterwards is a violation: it spends the user's tokens on a plan
@@ -184,7 +185,7 @@ replies exist — the latest non-bot reply: its author + its first 2 lines VERBA
 (never a paraphrase or summary; a small model asked to "summarize" will fabricate).
 
 **The same dispatch also fetches the PR's own text**, because Step 3.4 needs it and a
-second fetch is forbidden: the PR's **title and body VERBATIM**, its base and head
+second fetch of the PR is forbidden: the PR's **title and body VERBATIM**, its base and head
 branch names, and for each issue it links or closes, that issue's title and body. Have
 the worker write these to a file (give it an exact absolute path, e.g.
 `/tmp/pr-<N>-intent-sources.txt`) and return only the path, the base and head branch
@@ -217,6 +218,9 @@ your working set.
 
 ## Step 3.4 — Intent brief (before the gate, before any thread is weighed)
 
+**Empty working set first.** If Steps 1–3 found no unresolved thread, say so and stop
+before building or asking about a brief: there is nothing to approve an intent for.
+
 **Load the `intent-brief` skill and follow it.** It defines the sources, the brief's
 shape, showing it to the user, and where it is saved. If the skill does
 not load, `Read ${CLAUDE_PLUGIN_ROOT}/skills/intent-brief/SKILL.md` and follow that file;
@@ -233,6 +237,13 @@ never go on without a brief because a load failed. You supply:
 - **The PR text:** the file the Steps 1–3 worker wrote (title, body, linked issues).
 - **`--intent`** values and `--fresh`.
 
+**References are pulled in.** The PR text and the tickets point at more: other issues
+and PRs, parent tickets, design docs, specs, ADRs, URLs. Follow them as the skill's
+"Follow the references" says. A GitHub issue or PR that the body or a ticket cites and
+the Steps 1–3 file does not hold is fetched with ONE further `github-worker` dispatch
+(titles and bodies only, written to a file). That dispatch is intent gathering: it reads
+no review thread, and it is the only extra GitHub read this step allows.
+
 Rules particular to this flow:
 - **You build it yourself, every run.** The reviews you are about to work usually came
   from other people's agents, so there may be no saved brief. Reuse is a shortcut, not a
@@ -241,23 +252,32 @@ Rules particular to this flow:
   brief without reading a thread body for what the PR "should" do.
 - **This is not thread assessment.** The brief is about the PR, so gate 1 still holds:
   no thread is read into, judged or given a proposed action here.
-- **It runs for every working set, including 0–1 threads.** The trivial-set shortcut in
+- **It runs for every non-empty working set, including a single thread.** The trivial-set shortcut in
   3.5 skips the research ask, never the brief.
 - **Saving it is bookkeeping, not an edit.** The file lives under `.git`, so gate 2's
   zero-edits rule does not cover it.
 
+**Scope and approval, every run** (the skill's step 4), before the Step 3.5 gate: show
+the scope statement in full — tickets, the PR description, the other sources and
+documentation they reference (pulled in, per the skill's "Follow the references"), the
+conversation, commits and the code, one line per source saying what it is, what pointed
+at it, whether it was fetched and why not, and what it contributed, plus what was never
+looked at — then the brief, then ask (AskUserQuestion):
+**Approve — start** / **Change it** / **Stop here**. After a change, show what changed
+and ask again. No thread is presented for research until the user approves.
+
 **No source at all** (no ticket found or fetchable, an empty PR body, no cited doc, and
 nothing the user has said about the goal — commit messages alone do not count, per the
-skill): **ask once** (AskUserQuestion) before the
-gate. Say in the question text that there is nothing to check the comments against, and
-that **Other** takes a ticket key, a URL, a doc path or a one-line statement of the goal.
-Options:
+skill): the same ask, with the scope statement showing what was looked for. Say in the
+question text that there is nothing to check the comments against, and that **Other**
+takes a ticket key, a URL, a doc path or a one-line statement of the goal. Options:
 - **Continue against code only** — the brief is `intent: none`; comments are judged on
   the code alone, the Step 3.5 list and the Step 8 summary both say so, and "Auto-address
   all" stays available.
 - **Stop here** — end the run so the user can find the ticket.
 An **Other** answer is a source: build the brief from it (fetch the ticket or read the
-doc; a typed goal is cited `user, this session`), show it, save it. Never ask twice.
+doc; a typed goal is cited `user, this session`), show it with its scope, and ask the
+approval question above. Save it once approved.
 
 ---
 
@@ -268,7 +288,8 @@ fetch and any assessment: the user sees what was found and chooses how it gets w
 BEFORE you spend reasoning on it. Assessing first and asking afterwards is a hard
 violation — it spends the user's tokens on a plan they never approved.
 
-**3.5.1 Present the working set.** The intent brief (Step 3.4) has already been shown;
+**3.5.1 Present the working set.** The intent brief (Step 3.4) has already been shown
+and approved;
 if it is `intent: none`, lead the list with `No intent source — comments will be judged
 against code only.` Show a **numbered list** of the unresolved threads,
 one line each: `path:line`, author, and the root comment's **first line verbatim**.
@@ -358,7 +379,7 @@ claim is the hard part of this flow, so the model doing it is the user's call. S
 ask for *I'll assess them all myself*.
 
 Skip the whole gate for a trivial working set (0–1 threads): assess inline and say so.
-Step 3.4's intent brief is still built and shown first.
+Step 3.4's intent brief is still built, shown with its scope and approved first.
 
 ---
 
@@ -685,8 +706,9 @@ line in each task's `description`.
 Never use `deleted` to tidy a thread away: it destroys the record the list exists to
 keep.
 
-**State the intent basis first:** `Intent: N sources (saved at <path>)`, or `Judged
-against code only — no intent source`. Then, if there were any, the intent conflicts and
+**State the intent basis first:** `Intent: N sources, approved as shown | approved
+after your correction (saved at <path>)`, plus any ticket that was not fetched, or
+`Judged against code only — no intent source`. Then, if there were any, the intent conflicts and
 how each was decided (*kept the intent* / *applied anyway by the user's decision*).
 
 **Summarize BY DISPOSITION, from the list** — *N replied+resolved, N denied, N failed, N

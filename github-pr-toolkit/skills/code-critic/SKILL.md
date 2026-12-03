@@ -247,8 +247,11 @@ Outline (same steps): **0** arm the session-named guard lock
 ask) → choose base ref, level and Extras (`--deep`, `--pre-existing`, start fresh) → YOU fetch + generate per-file
 diffs vs `origin/<base>`, including uncommitted work → YOU build the intent brief with the
 `intent-brief` skill (this conversation, PR, commits, tickets, cited specs and ADRs;
-shown to the user BEFORE the wizard and anything is reviewed — a two-to-four sentence
-intent summary first, inferred from the diff and labelled so when no source exists;
+references in the PR text and in each ticket followed and pulled in;
+shown to the user BEFORE the wizard and anything is reviewed — the scope it was read
+from (tickets fetched, not fetched and why, what was never looked at), then a
+two-to-four sentence intent summary, inferred from the diff and labelled so when no
+source exists; the user approves, changes or stops in its own ask before the wizard;
 saved at `.git/code-critic/<key>.intent.md` for a follow-up review;
 reviewers get it as data; a finding whose fix would reverse the intent is listed apart,
 never fixed or posted in a batch) and load the `.git/code-critic/`
