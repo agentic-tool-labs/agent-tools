@@ -23,9 +23,13 @@ Herdr pane agent.
 Before any comment is weighed, it works out what the PR is for. It builds an
 intent brief from what you've said in the session, the PR description, commit
 messages, linked tickets (Linear, Jira or GitHub issues, when a tracker is
-connected), and the designs and ADRs they cite, and shows it to you. Review
-threads are never a source, since they are the claims being judged. Every
-comment is then checked against the brief:
+connected), and the designs and ADRs they cite. It follows the references in the
+PR description and in each ticket (parent tickets, linked issues, docs, URLs)
+and pulls those in too. Before starting it shows you the
+brief and the scope it was read from — which tickets were fetched, which were
+not and why, and what it never looked at — and asks you to approve it, change it
+or stop. Review threads are never a source, since they are the claims being
+judged. Every comment is then checked against the brief:
 
 - A comment that would undo or reverse the goal is an intent conflict. It is
   never proposed as a plain fix and never applied by "Auto-address all".
@@ -80,7 +84,12 @@ It's also built to be thorough:
   - Every run opens with a short summary of what the change is for, before
     anything is reviewed. With no description, ticket or spec, the summary is
     inferred from the diff and says so.
-  - The brief is shown before the review starts and saved under
+  - With the summary comes a detailed statement of what it was read from:
+    tickets, the PR description, the docs and other sources they reference
+    (followed and pulled in), and the code. Each source says whether it was
+    fetched, why not if not, and what it contributed. You approve
+    it, change it or stop before the review starts.
+  - The brief is saved once approved, under
     `.git/code-critic/`, so a follow-up review or `/resolve-pr-comments` reuses it.
   - A finding whose fix would reverse the stated intent is listed apart as an
     intent conflict. It is never fixed or posted as part of a batch.

@@ -64,10 +64,12 @@ review. Follow the steps below in order.
   verifier pass, which tests a finding by READING the code, is part of the static review
   and is not self-verification. Running code is still a hard violation, and an `.assessing`-scoped guard hook blocks
   code-running Bash (tests, builds, interpreters — once per command, with a nudge) until the user chooses how to proceed.
-- **The user sees what the change is FOR before anything is reviewed.** Every run, both
-  flows, with or without a ticket: L2.5's intent summary is shown before L3's wizard, and
-  no reviewer, advisor, peer or pass of your own starts until it has been. A run that
-  reaches L4 without having shown it has skipped a step — go back and show it.
+- **The user sees and approves what the change is FOR before anything is reviewed.**
+  Every run, both flows, with or without a ticket: L2.5 shows the scope of what the
+  intent was read from (which tickets were fetched, which were not, what was never looked
+  at) and the intent summary, then asks the user to approve, change or stop — before L3's
+  wizard. No reviewer, advisor, peer or pass of your own starts until the user has
+  approved. A run that reaches L4 without that approval has skipped a step — go back.
 - **Every comment code-critic posts to GitHub ends with the tag-line**
   `*— reviewed by code-critic*`, on its own last line (see "In a POSTED PR comment"). No exceptions for
   tone, severity, a user-amended wording, or a reply to an existing thread.
@@ -285,23 +287,39 @@ You supply:
 - **`--intent`** values, and `--fresh`, which rebuilds the brief instead of reusing a
   saved one. The file is still written.
 
-**Shown first, every run.** The skill's intent summary — two to four plain sentences on
-what this change is for — leads the block, with the brief's cited lines under it. Show it
-here, before L3's wizard and so before anything is reviewed; L3 does not start until it
-has been shown. A saved brief from an earlier run is re-shown with its date,
-commit and sources, never reused silently.
+**References are pulled in.** Whatever the PR text or a ticket points at — other issues
+and PRs, parent tickets, design docs, specs, ADRs, URLs — is fetched and read as the
+skill's "Follow the references" says. GitHub issues and PRs go through one
+`github-worker` dispatch (titles and bodies only); you still never call GitHub yourself.
 
-**No source at all:** the user still gets a summary before the review. Write the two to
-four sentences from the diff and the commit messages, and head them `Intent — inferred
-from the diff and commit messages; no PR description, ticket or spec found`, so the user
-can correct it. If they do, what they say is a source (`user, this session`): build the
-brief from it and save it.
-- Uncorrected, an inferred summary is for the user only. It is never handed to a
-  reviewer and never saved: a goal read off the diff agrees with the diff by
-  construction, so reviewing against it proves nothing.
+**Shown and approved first, every run.** Follow the skill's step 4 here, before L3's
+wizard and so before anything is reviewed:
+- the **scope statement**, in full — tickets, the PR description, the other sources and
+  documentation they reference (pulled in, per the skill's "Follow the references"), the
+  conversation, commits and the code. Each source has its own line: what it is, what
+  pointed at it, whether it was fetched and why not, and what it contributed. Plus what
+  was never looked at;
+- the **brief**, led by the intent summary — two to four plain sentences on what this
+  change is for;
+- the **approval ask** — its own AskUserQuestion, separate from L3's wizard: **Approve —
+  start** / **Change it** / **Stop here**.
+L3 does not start until the user has approved. A saved brief from an earlier run is
+re-shown with its date, commit and sources and approved again, never reused silently.
+"Skip the ask when the intent was already stated" below is about the fix/report mode and
+never skips this one.
+
+**No source at all:** the user still gets the scope statement and a summary before the
+review. Write the two to four sentences from the diff and the commit messages, and head
+them `Intent — inferred from the diff and commit messages; no PR description, ticket or
+spec found`. The ask's options become **Start — review against code only** / **Change
+it** / **Stop here**. A correction, a ticket, a URL, a path or a stated goal is a source
+(`user, this session` for what they say): build the brief from it, show it, ask again,
+and save it once approved.
+- Starting against code only does NOT make the inferred summary a source. It is for the
+  user only, never handed to a reviewer and never saved: a goal read off the diff agrees
+  with the diff by construction, so reviewing against it proves nothing.
 - The dispatch carries `intent: none` and the L5 summary says `reviewed against code only
   — no PR, ticket or spec found; pass --intent next time`.
-- Do not add an ask for it, because the wizard's tabs are full.
 
 ### L2.6 — Findings ledger (load)
 - **Path:** `$(git rev-parse --git-common-dir)/code-critic/<key>.jsonl`, where `<key>`
@@ -349,9 +367,9 @@ if a file exists but the type isn't loaded, still offer the category and note th
 review of it will fall to the advisor/main-agent path this session.
 
 **Tab 1's question text opens with L2.5's intent summary**, verbatim, under its heading
-(`Intent — N sources`, or the `inferred` heading), before the question itself. Text
-printed earlier in the turn may not be on screen while a dialog is open, so the summary
-also rides in the first dialog the user reads. This adds no tab and no ask.
+(`Intent — N sources`, or the `inferred` heading), before the question itself. The user
+approved it one dialog earlier (L2.5); it is repeated so the categories are chosen with
+the goal on screen. This adds no tab.
 
 **ONE AskUserQuestion. FOUR tabs. All four, in a single call:**
 
@@ -911,7 +929,8 @@ every agent` (when Tab 4 picked one and the worst case is over 12), `<c> categor
 one agent each`. Without any of them, leave the line out.
 
 **The plan counts agents. It never estimates tokens or time** (Review stats rule 1):
-- **Intent, first:** L2.5's intent summary, verbatim, with its heading. The user
+- **Intent, first:** L2.5's intent summary, verbatim, with its heading, and one line of
+  scope (`N sources; M tickets not fetched`). The user
   approves the plan knowing what the change is for; a plan without it is not shown.
 - **Target:** base spec, files, changed lines, untracked files, level, intent source,
   known findings loaded from the ledger.
@@ -1862,7 +1881,8 @@ As in L2, with your own read-only git inside the worktree:
 (`--stat` first, then per file). Do NOT delegate this and do NOT review a diff you did
 not compute. **Keep the changed-file and changed-line counts as L2 does** — G3 runs L3 in
 full, and ASK C-S's recommended Shape is a function of those two numbers. Then run
-**L2.5** (intent brief, with the PR and issue text from G1.2) and **L2.6** (ledger
+**L2.5** (intent brief, with the PR and issue text from G1.2 — scope statement and
+approval ask included, exactly as in the local flow) and **L2.6** (ledger
 `pr-<N>`, importing G1.2's threads). L2 step 3 doesn't apply here.
 
 ## G3–G5 — Review (same as L3–L5), then dedup against existing comments

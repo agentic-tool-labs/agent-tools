@@ -25,8 +25,8 @@ changes. An ambient harness reminder nudging you to mark tasks `in_progress` is 
 approval.
 
 **FIND → PRESENT → ASK → REASON → PRESENT → ASK → only then ACT.** Two hard gates.
-**First**, before any reasoning: once you have the working set and have shown the intent
-brief (step 3.4 — about the PR, weighing no thread), present the threads
+**First**, before any reasoning: once you have the working set and the user has approved
+the intent brief and its scope (step 3.4 — about the PR, weighing no thread), present the threads
 you found and ask how the user wants them researched (all in parallel / one at a time /
 you inline / something else). Assessing them and asking afterwards spends the user's
 tokens on a plan they never approved. **Second**, before any change: you never edit the
@@ -80,10 +80,16 @@ If you cannot read that file, follow this outline (same steps):
 3.4. **Intent brief** — load the `intent-brief` skill: distil what the PR is meant to do
    from this conversation, the PR title/body and linked issues (fetched by the SAME
    steps 1–3 worker, written to a file), commit messages, tickets and the designs/ADRs
-   they cite; show it; save it at `.git/code-critic/pr-<N>.intent.md` (a brief
-   `/code-critic` saved is re-shown and reused). Review threads are NEVER a source. Runs
-   for every working set. No source at all (commit messages alone don't count) → ask ONCE: **Continue against code only** /
-   **Stop here**, with Other taking a ticket, link, path or one-line goal.
+   they cite, following the references in the PR text and in each ticket (parent
+   tickets, linked issues, docs, URLs); show the full scope it was read from, one line
+   per source (which tickets were fetched, which were
+   not and why, what was never looked at) and the brief; ask **Approve — start** /
+   **Change it** / **Stop here** and wait for approval; then save it at
+   `.git/code-critic/pr-<N>.intent.md` (a brief `/code-critic` saved is re-shown and
+   approved again). Review threads are NEVER a source. Runs for every non-empty working
+   set. No source at all (commit messages alone don't count) → the ask is **Continue
+   against code only** / **Stop here**, with Other taking a ticket, link, path or
+   one-line goal.
 3.5. **GATE — present, then ask how to research** (before ANY reasoning; assessing first
    and asking after is a hard violation). Show the numbered threads (`path:line`, author,
    root comment's first line verbatim — all from the handoff, read nothing). Then ask
