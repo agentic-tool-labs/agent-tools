@@ -18,7 +18,7 @@ only where this doc says so.
 ```
 /code-critic [args]
   │
-  ├─ Step 0  arm guard · parse flags (--level --deep --pre-existing --fresh --intent)
+  ├─ Step 0  arm guard · parse flags (--level --deep --pre-existing --independent --fresh --intent)
   │          mode: PR given → PR flow │ --branch/--against/nothing → Local │ ambiguous → ASK 0
   │
   ├─ ASK A  "Set up the run"                       (Local L1 / PR G1.1)
@@ -26,7 +26,7 @@ only where this doc says so.
   │    Q2 Target      Local: base = main* │ other branch │ commit/tag
   │                   PR:    worktree = .claude/worktrees/pr-N* │ elsewhere
   │    Q3 Level       medium* │ low │ high
-  │    Q4 Extras      (multi) deep ⚠ high token use │ pre-existing │ start fresh [only if a ledger exists]
+  │    Q4 Extras      (multi) deep ⚠ high token use │ pre-existing │ independent pass ⚠ doubles reviewers │ start fresh [only if a ledger exists]
   │    → refuse deep+low here
   │
   ├─ (no ask) diff

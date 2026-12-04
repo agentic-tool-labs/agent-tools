@@ -51,7 +51,9 @@ If a file exists and the run is not `--fresh`:
   - the user says it is wrong;
   - the file has no `approved:` line (it was saved before references were followed and
     before the user approved a scope), so rebuild it in full;
-  - a source in it is marked `not fetched` or `not followed`: try that source again.
+  - a source in it is marked `not fetched` or `not followed`: try that source again;
+  - the file has no `format: 2` line (its lines carry no `decision:` / `assumption:` /
+    `limit:` labels): label them as step 3 says. Nothing is fetched again for this.
   A refresh keeps the lines whose sources are unchanged and gathers only what is new.
 - Otherwise use it as it stands. It still goes through step 4's scope statement and
   approval ask: a saved brief is approved again on every run, never assumed.
@@ -120,8 +122,23 @@ Then the brief, ≤ ~25 lines, every line citing its source:
   introduces or removes;
 - acceptance criteria as checkable lines (`AC1 …`);
 - constraints;
-- accepted ADR and design decisions that apply (path plus the quoted decision);
-- non-goals.
+- **decisions**, each line starting `decision:` — accepted ADR and design decisions that
+  apply (path plus the quoted decision), and choices the author or the ticket made
+  ("match on username"). Reviewers do not re-argue them;
+- **assumptions**, each line starting `assumption:` — what the change relies on being
+  true that no source verified. Reviewers check them;
+- **limits**, each line starting `limit:` — accepted limits and non-goals ("only the
+  first page of results is read"). A limit means "this must degrade safely", never
+  "do not look here": reviewers check that hitting it gives a missing result, not a
+  wrong one.
+
+**Which label.** Anything about how an external system behaves is an `assumption:`,
+whoever said it and however firmly: field names, response shape, ordering, pagination,
+what an endpoint answers for a given token type. Only a choice about what THIS change
+does is a `decision:`. A statement that something is out of scope or deliberately not
+handled is a `limit:`. When unsure between decision and assumption, write
+`assumption:`: a checked decision costs little, and an unchecked assumption is how a
+review misses a bug.
 
 Where two sources disagree, keep both lines and mark them `conflict:`. Never pick one
 silently. The user settles it when the brief is shown.
@@ -169,7 +186,9 @@ Never write `fetched` for a ticket whose text you did not read in this run or in
 saved brief. A reused brief says so per line (`from the brief saved <date>`).
 
 **4b. The brief.** Under the scope, one block headed `Intent — N sources`: the intent
-summary first, the cited lines under it.
+summary first, the cited lines under it, with their `decision:` / `assumption:` /
+`limit:` labels showing. The user can move a line from one label to another with
+**Change it**.
 
 **4c. Ask (AskUserQuestion), every run.** Text printed before a dialog may not be on
 screen while it is open, so the question text carries the scope statement — every
@@ -198,6 +217,7 @@ sha: <git -C <tree> rev-parse HEAD>
 sources: <one per line — kind; key, URL or path; title; cited by; fetched (tool) |
   not fetched (reason) | not followed; what it contributed>
 approved: <ISO date — as shown | after the user's correction>
+format: 2
 ```
 The intent summary follows the header, then the brief. This file is run bookkeeping under `.git`, NOT a code edit, so a
 flow's zero-edits rule does not cover it. It is never memory. Only the orchestrator
@@ -222,3 +242,11 @@ well-argued it is. It goes to the user with the conflict shown, and only the use
 choose to change the intent. Being technically correct about the code does not settle
 it: a reviewer who misread the purpose of the change can be right about every line and
 still be asking for the work to be undone.
+
+**What is not a conflict.** The test protects the goal, the acceptance criteria, the
+constraints and the `decision:` lines. It does not shield `limit:` or `assumption:`
+lines from review:
+- A finding that hitting a `limit:` gives a WRONG result, where the limit only accepted
+  a missing one, is an ordinary finding. Its fix is to degrade safely.
+- A finding that an `assumption:` is unverified or false is an ordinary finding.
+- A change that would LIFT a limit or take on a non-goal is still a conflict.

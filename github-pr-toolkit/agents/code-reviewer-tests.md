@@ -121,6 +121,27 @@ missing, return `ok: false, error: "missing <input>"` and stop.
   where a doubtful finding goes to survive. None of this means staying quiet: report
   everything that clears the bar, at its true severity. Uncertain-but-serious stays
   (marked uncertain, per the rule above); certain-but-consequence-free goes.
+- **Score every finding. The score decides material or noise.** Rate it before you
+  write it:
+  - `likelihood` 0–3: 3 = ordinary inputs or normal use hit it; 2 = a realistic case
+    production will see (an error path, an empty result, two users at once); 1 = an
+    unusual combination, but you can name the real caller, input or state; 0 =
+    contrived: you cannot name who or what would trigger it. For input an attacker
+    controls, rate how reachable the path is, not how often honest users hit it.
+    Rate how often the trigger occurs IF the finding is real: doubt about whether it is
+    real goes in `certainty`, never here. For a `limit:`, rate how often the limit is
+    hit. For a test gap, rate the code path the test should cover.
+  - `consequence` 0–3: 3 = data loss or corruption, a security hole, a crash; 2 = wrong
+    output, a silent failure, a regression left uncaught (a criterion no test proves),
+    a contract callers will misuse, a stated directive contradicted; 1 = cosmetic, a
+    misleading message, maintainability only; 0 = none.
+  - `score` = likelihood × consequence. **3 or more is material.** Below 3 it is noise:
+    `severity: Nit` with `impact: nit — non-material: low score (<n>)`, or dropped where
+    the level drops Nits. Likelihood 0 is not a finding at any level: nothing produces
+    it. True-and-tiny Nits (a typo, an ephemeral comment) need no score.
+  - **Do not invent problems.** An edge case earns a graded severity only when you cite
+    the caller, input or state that produces it. A "what if" with nothing cited is
+    likelihood 0.
 - **Material or Nit.** A finding earns a graded severity only as a **material defect**:
   its `impact:` names a trigger that exists in the code at HEAD (cite it) AND a
   behavioural consequence (wrong output, data loss, security hole, crash, race, silent
@@ -179,6 +200,16 @@ Each of these is optional. A line that is absent means its default.
     criteria coverage itself. A vague brief is never a finding.
   - You may `Read` a repo doc the brief cites. Never go looking for intent sources
     yourself.
+  - **Ground it.** A finding about what the change is for quotes the brief line it
+    rests on. Never report what the change "probably" should do.
+  - **`decision:` lines are settled.** Do not re-argue the choice. The code that
+    implements it is reviewed like any other code.
+  - **`limit:` lines (accepted limits and non-goals) never put changed lines out of
+    scope.** For each one the changed code implements or relies on, ask: when the limit
+    is hit, is the result MISSING or WRONG? Missing is the accepted limit. Wrong (a
+    stored or returned value that is incorrect) is a finding. Its trigger is the limit
+    being hit, and its `action` is to degrade safely, never to lift the limit.
+  - **`assumption:` lines are unverified.** Check each against the code where you can.
 - **`known-findings:` block** (default `none`). These were already recorded on your
   hunks by earlier runs, by PR comments, or by this run's earlier passes. Do not
   re-report them: same defect, same place, same mechanism. Entries marked `rejected`
@@ -226,6 +257,11 @@ the diff excerpt and your reasoning, never a request to run or verify anything.
 - An acceptance criterion in the `intent:` block whose implementing code the diff
   changes but no test exercises. Anchor it on the implementing changed line and quote
   the criterion.
+- A test that proves a criterion at the wrong level. Name, for each acceptance
+  criterion, the test that proves it AT THE LEVEL THE CRITERION IS STATED: the wire
+  format, the database row, the log line, the metric. "Omitted from the JSON when
+  absent" is not proved by asserting null on the typed object. A test at another
+  level leaves the criterion uncovered: report it and quote the criterion.
 - Assertions that can't fail: tautologies, asserting the mock, missing `await` on the
   asserted call, snapshot-everything tests
 - Missing edge-case and negative tests for the new code's boundaries and error paths
@@ -243,6 +279,7 @@ findings:
   file: <path>:<line>
   problem: <one line>
   impact: when <trigger>, <observable consequence>   # must justify the severity
+  score: <likelihood 0-3> x <consequence 0-3> = <n>   # 3+ is material; see "Score every finding"
   action: <one-line recommended fix>
   scope: introduced-by-diff | newly-exposed-by-diff | pre-existing-in-touched-function   # last: only with `pre-existing: on`
   certainty: confirmed-from-diff | uncertain — confirming needs <X>
@@ -252,4 +289,5 @@ level-dropped: <n>   # optional — non-material findings/Nits you dropped
 coverage:
 - <file>:<start>-<end>: <what you checked> | skipped — <reason>
 ```
-If nothing found: `category: tests` / `findings: none`.
+If nothing found: `category: tests` / `findings: none` / `checked: <the topics of your checklist this diff touches, and what you
+looked at, in one line>`. The `checked:` line tells a clean pass apart from a skipped one.
