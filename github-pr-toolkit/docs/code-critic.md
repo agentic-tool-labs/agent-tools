@@ -243,7 +243,7 @@ is in play, the plan opens with a **⚠ High token use** line naming each cause 
 what it multiplies. Each row gives an agent count and the worst-case total, the
 models, and what comes back. Answer **Run this plan**, **Sharding** (off, ~400-line or
 ~200-line shards, each showing its agent count), **Trim something else** (drop or shorten
-deep, one agent, a lower verifier ceiling) or **Cancel**. No flag skips this, `--deep`
+deep, one agent, a lower verifier ceiling, skip the fix review) or **Cancel**. No flag skips this, `--deep`
 included. The approved counts are a ceiling: anything that would go past one stops and
 asks first. The plan and the run's outcome (planned vs. dispatched, findings and where
 each ended up, stats) are written to
@@ -353,6 +353,11 @@ to keep finding new ones. These mechanisms close that gap:
 | **Findings ledger** | `$(git rev-parse --git-common-dir)/code-critic/<branch or pr-N>.jsonl` holds every finding with its verdict and disposition, plus the PR's existing review comments. Later runs pass it to reviewers as `known-findings`, so they look only for what's new. Refuted and declined findings aren't re-raised. | always; `--fresh` skips reading it |
 | **Deep passes** | After pass 1, repeat passes that look only for new defects. They start with a list of commonly missed bug kinds and stop when a pass adds nothing that survives verification, or at the cap. Passes 1 and 2 are independent, so the run can give a rough estimate of defects still undetected. | `--deep[=N]` (cap 4). ⚠ High token use: each pass repeats every reviewer and shard, up to 4× a normal review. |
 | **Pre-existing** | Also list bugs in unchanged lines of the functions the change edits, when the change didn't cause them. They are shown ungraded in their own section and never fixed or posted by default. | `--pre-existing` |
+| **Score** | Every finding carries `score: likelihood × consequence` (each 0–3). 3 or more is material; below that it is a Nit, or dropped at level low. An edge case with no caller, input or state cited scores 0 and is not reported. The verifier scores each finding again, and its score is the one used. The score stays out of posted PR comments. |
+| **Decisions, assumptions, limits** | The intent brief labels each line. Decisions are not re-argued. Assumptions (anything about how an external system behaves) are checked. For each accepted limit, reviewers ask whether hitting it gives a missing result or a wrong one; wrong is a finding. |
+| **External behaviour to confirm live** | Third-party API behaviour the change relies on that only fakes exercise is listed in its own ungraded section, apart from the findings. |
+| **Independent pass** | `--independent`: a second set of reviewers gets the diff and the ticket's stated goal, without the author's decisions and limits. The summary says what only that pass found. Doubles the pass-1 reviewers. |
+| **Fix review** | In fix mode, the applied fixes are reviewed once by the General and Security lenses before anything is committed. |
 
 Uncommitted changes are reviewed too. When the working tree has tracked edits, the
 Local flow diffs from the merge base, so commits and uncommitted work arrive in one diff.
@@ -412,7 +417,7 @@ to look less noisy.
 ### Posted comments end with a tag-line
 
 Every comment code-critic posts to GitHub — an inline review comment or a reply on an
-existing thread — ends with `*— reviewed by code-critic*` on its own last line, so a
+existing thread — ends with `*— reviewed by code-critic v<version>*` on its own last line, so a
 reader who was not in the session knows it came from an automated review. Tone never
 changes it, and it is put back if an edit to the wording drops it.
 

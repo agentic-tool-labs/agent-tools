@@ -65,7 +65,7 @@ batched into a single question. You can fix things locally, or post inline
 comments as one review. Each posted comment opens with a colour-coded severity
 banner (🔴 CRITICAL … ⚪ NIT), uses the feedback tone you've configured
 (terse, balanced, or suggestion), and ends with the tag-line
-*— reviewed by code-critic*. The review level
+*— reviewed by code-critic v<version>*. The review level
 (`--level low|medium|high`, default `medium`) decides what happens to a finding that
 isn't material.
 
@@ -97,7 +97,19 @@ It's also built to be thorough:
   which also holds the PR's existing review comments, means each later run looks only
   for what earlier runs missed. `--fresh` ignores it for one run.
 
-Uncommitted changes are reviewed along with commits. Two options are off by default:
+- **Material, not noise.** Every finding carries a score, likelihood × consequence.
+  Below 3 it is a Nit, and an edge case nobody can name a trigger for is not reported.
+- **Settled questions still get checked.** The intent brief separates decisions (not
+  re-argued) from assumptions (checked) and accepted limits (must fail safely: a
+  missing result, never a wrong one). External API behaviour that only fakes exercise
+  is listed to confirm live.
+- **Fixes are reviewed too.** In fix mode the applied fixes get one General and
+  Security pass before anything is committed.
+
+Uncommitted changes are reviewed along with commits. Three options are off by default:
+- `--independent` adds a second set of reviewers briefed with the ticket's goal only,
+  without the author's decisions and limits, and reports what only they found. It
+  doubles the first pass's reviewers.
 - `--deep[=N]` repeats passes until one finds nothing new that survives verification,
   and gives a rough estimate of what's probably still undetected. ⚠ It uses a lot of
   tokens: each pass repeats every reviewer, up to 4× a normal review. The plan shown

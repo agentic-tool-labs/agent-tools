@@ -126,11 +126,28 @@ are PLAUSIBLE:
 
 "I could not find the problem" is not REFUTED. It is PLAUSIBLE with `confirm-needs`.
 
+## Score
+Rate the finding yourself, without copying the reviewer's `score:`.
+- `likelihood` 0–3: 3 = ordinary inputs or normal use hit it; 2 = a realistic case
+  production will see; 1 = an unusual combination with a real caller, input or state you
+  can name; 0 = contrived, nothing in the code produces it. For input an attacker
+  controls, rate how reachable the path is. Rate how often the trigger occurs IF the
+  finding is real: doubt about whether it is real is your verdict, never the score.
+  For an accepted limit, rate how often the limit is hit.
+- `consequence` 0–3: 3 = data loss or corruption, a security hole, a crash; 2 = wrong
+  output, a silent failure, a regression left uncaught, a contract callers will misuse,
+  a stated directive contradicted; 1 = cosmetic, a misleading message, maintainability
+  only; 0 = none.
+The orchestrator uses your score, not the reviewer's: below 3 the finding becomes a Nit.
+A true finding that almost never happens is PLAUSIBLE or CONFIRMED with a low score. It
+is not REFUTED.
+
 ## Return shape (your final message IS the return value — no prose around it)
 ```
 verdict: CONFIRMED | PLAUSIBLE | REFUTED
 finding: <file>:<line> — <the finding's problem line, verbatim>
 evidence: <file>:<line> `<quoted code>` — <one line: how it proves the verdict>
+score: <likelihood 0-3> x <consequence 0-3> = <n>   # your own rating; omit when REFUTED
 confirm-needs: <X>    # PLAUSIBLE only
 aside: <one line>     # optional — a different defect you noticed; not a verdict
 ```

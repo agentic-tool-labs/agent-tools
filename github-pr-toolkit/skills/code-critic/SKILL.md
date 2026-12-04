@@ -174,7 +174,7 @@ shields.io badge (external request per comment; breaks air-gapped, camo can serv
 Emoji render the same in the web UI, email, the API, and a terminal. The severity WORD
 always accompanies the dot — colour alone never carries it. The banner is structural, so
 all three feedback tones emit it identically; in-session rendering keeps `[Critical]`.
-**Every posted body ENDS with the tag-line** `*— reviewed by code-critic*` — its own last
+**Every posted body ENDS with the tag-line** `*— reviewed by code-critic v<version>*` — its own last
 line, after a blank line, on every comment or reply this flow posts to GitHub; also
 structural, and re-added if a user's edit drops it.
 
@@ -244,7 +244,7 @@ order. That file is the single source of truth for the flow; do not improvise pa
 Outline (same steps): **0** arm the session-named guard lock
 (`touch .git/code-critic-$CLAUDE_CODE_SESSION_ID.lock`) + pick mode (local vs GitHub PR) →
 **local:** declare the outcome (fix / report only / decide after — Tab 1 of the base
-ask) → choose base ref, level and Extras (`--deep`, `--pre-existing`, start fresh) → YOU fetch + generate per-file
+ask) → choose base ref, level and Extras (`--deep`, `--pre-existing`, `--independent`, start fresh) → YOU fetch + generate per-file
 diffs vs `origin/<base>`, including uncommitted work → YOU build the intent brief with the
 `intent-brief` skill (this conversation, PR, commits, tickets, cited specs and ADRs;
 references in the PR text and in each ticket followed and pulled in;
@@ -270,7 +270,7 @@ path: the adherence basis if needed) →
 per-category adversarial review following the METHOD, with per-hunk coverage checked and
 large diffs sharded only if you turned sharding on at the plan (subagent findings cross-checked against YOUR diff, merged, deduped
 across categories) → read-only verification of each graded finding
-(`code-reviewer-verifier`) → with `--deep`, repeat passes until one adds nothing new → severity-ranked numbered
+(`code-reviewer-verifier`, which also scores it: likelihood × consequence, below 3 is a Nit) → with `--deep`, repeat passes until one adds nothing new → with `--independent`, a second set of reviewers briefed with the ticket's goal only → in fix mode, a fix review of the applied fixes (general + security, one round) → severity-ranked numbered
 findings with a succinct action each, **tracked as a task list** (3+ findings; one task
 per finding, all `pending`, severity leading the subject and the impact line in the
 description — `metadata` is never returned by any reader, so nothing may depend on it) →

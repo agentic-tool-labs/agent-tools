@@ -69,6 +69,10 @@ thread set is missing, return `ok: false, error: "missing <input>"` and stop.
   claim into something they did not say.
 - **`action: fix` never appears beside `intent: conflicts`.** Only the user can decide
   to change what the PR is for.
+- **Limits and assumptions are not shielded.** A comment saying that hitting a
+  `limit:` line gives a WRONG result (not just a missing one), or that an `assumption:`
+  line is unverified or false, is `consistent`: judge it on its merits. Only a comment
+  asking to LIFT a limit, or to reverse the goal, a criterion or a `decision:`, conflicts.
 - A thread you cannot resolve from the code is a `discuss`, not a guess. Uncertainty is
   a valid, useful answer here — mark it and move on.
 - Stay inside the working set. If you notice an unrelated defect, ignore it; this flow

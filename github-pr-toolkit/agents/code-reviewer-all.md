@@ -114,6 +114,27 @@ what was examined. Same for any other missing input.
   where a doubtful finding goes to survive. None of this means staying quiet: report
   everything that clears the bar, at its true severity. Uncertain-but-serious stays
   (marked uncertain, per the rule above); certain-but-consequence-free goes.
+- **Score every finding. The score decides material or noise.** Rate it before you
+  write it:
+  - `likelihood` 0–3: 3 = ordinary inputs or normal use hit it; 2 = a realistic case
+    production will see (an error path, an empty result, two users at once); 1 = an
+    unusual combination, but you can name the real caller, input or state; 0 =
+    contrived: you cannot name who or what would trigger it. For input an attacker
+    controls, rate how reachable the path is, not how often honest users hit it.
+    Rate how often the trigger occurs IF the finding is real: doubt about whether it is
+    real goes in `certainty`, never here. For a `limit:`, rate how often the limit is
+    hit. For a test gap, rate the code path the test should cover.
+  - `consequence` 0–3: 3 = data loss or corruption, a security hole, a crash; 2 = wrong
+    output, a silent failure, a regression left uncaught (a criterion no test proves),
+    a contract callers will misuse, a stated directive contradicted; 1 = cosmetic, a
+    misleading message, maintainability only; 0 = none.
+  - `score` = likelihood × consequence. **3 or more is material.** Below 3 it is noise:
+    `severity: Nit` with `impact: nit — non-material: low score (<n>)`, or dropped where
+    the level drops Nits. Likelihood 0 is not a finding at any level: nothing produces
+    it. True-and-tiny Nits (a typo, an ephemeral comment) need no score.
+  - **Do not invent problems.** An edge case earns a graded severity only when you cite
+    the caller, input or state that produces it. A "what if" with nothing cited is
+    likelihood 0.
 - **Material or Nit.** A finding earns a graded severity only as a **material defect**:
   its `impact:` names a trigger that exists in the code at HEAD (cite it) AND a
   behavioural consequence (wrong output, data loss, security hole, crash, race, silent
@@ -172,6 +193,16 @@ Each of these is optional. A line that is absent means its default.
     criteria coverage itself. A vague brief is never a finding.
   - You may `Read` a repo doc the brief cites. Never go looking for intent sources
     yourself.
+  - **Ground it.** A finding about what the change is for quotes the brief line it
+    rests on. Never report what the change "probably" should do.
+  - **`decision:` lines are settled.** Do not re-argue the choice. The code that
+    implements it is reviewed like any other code.
+  - **`limit:` lines (accepted limits and non-goals) never put changed lines out of
+    scope.** For each one the changed code implements or relies on, ask: when the limit
+    is hit, is the result MISSING or WRONG? Missing is the accepted limit. Wrong (a
+    stored or returned value that is incorrect) is a finding. Its trigger is the limit
+    being hit, and its `action` is to degrade safely, never to lift the limit.
+  - **`assumption:` lines are unverified.** Check each against the code where you can.
 - **`known-findings:` block** (default `none`). These were already recorded on your
   hunks by earlier runs, by PR comments, or by this run's earlier passes. Do not
   re-report them: same defect, same place, same mechanism. Entries marked `rejected`
@@ -241,6 +272,17 @@ bar decide which candidates are findings.
    (cache, proxy, decorator, adapter), check that every method routes to the wrapped
    instance and not back through a registry, session or global, which can re-enter or
    recurse. Check that the wrapper forwards every method callers use.
+6. **Outcome walk.** When the diff adds or extends a sum type, an outcome enum, a
+   result or a status set, list every case and check each one: is it handled, is it
+   logged, is it counted in a metric, is it tested? A case the others cover and this
+   one does not is a candidate. A brief line such as "failures are logged" does not
+   make an unlogged case a non-failure.
+7. **External contract.** List each behaviour of a third-party API or service the
+   changed code relies on: field names, response shape, ordering, pagination, the
+   token type an endpoint answers for, error codes. For each, find what exercises it.
+   One that only fakes or mocks exercise, and whose being wrong would give a wrong
+   result, goes in the `assumptions:` block of your return. It is not a finding and
+   carries no severity.
 
 Run the method once and feed its candidates to every lens. Do not repeat it per lens.
 
@@ -259,7 +301,8 @@ Apply each category the dispatch names. The built-in slugs and what they cover:
   Usually `Nit`; `Low` when clutter obscures the code; `Medium` only when a comment
   actively misstates current behavior. Do not inflate severity to escape nit batching.
 - **`security`** — injection, authz/authn gaps, secret handling, unsafe deserialization,
-  SSRF/path traversal, unvalidated input crossing a trust boundary.
+  SSRF/path traversal, unvalidated input crossing a trust boundary. For a value newly
+  written to a log, a metric or a response, trace every path into that value.
 - **`design`** — abstraction fit, coupling, contracts callers will misuse, state
   ownership, layering violations, error-model consistency.
 - **`adherence`** — violations of directives this repo actually states: CLAUDE.md,
@@ -307,7 +350,7 @@ categories you do have and report the missing one as `not-reviewed` in the roll-
 ```
 reviewed: <comma-separated slugs you actually reviewed>
 roll-call:
-- <slug>: <N findings> | none | not-reviewed — <one-line reason>
+- <slug>: <N findings> | none — checked <what, in a few words> | not-reviewed — <one-line reason>
   # one line per category the dispatch named. EVERY named category appears here,
   # including the ones with nothing. This is how a silently skipped lens is caught.
 findings:
@@ -316,12 +359,18 @@ findings:
   file: <path>:<line>
   problem: <one line>
   impact: when <trigger>, <observable consequence>   # must justify the severity
+  score: <likelihood 0-3> x <consequence 0-3> = <n>   # 3+ is material; see "Score every finding"
   action: <one-line recommended fix>
   scope: introduced-by-diff | newly-exposed-by-diff | pre-existing-in-touched-function   # last: only with `pre-existing: on`
   certainty: confirmed-from-diff | uncertain — confirming needs <X>
   advisor: concurs | dissents — <one line> | unavailable   # only when consulted
 level-demoted: <n>   # optional — non-material findings you demoted to Nit
 level-dropped: <n>   # optional — non-material findings/Nits you dropped
+assumptions:   # optional — external behaviour the change relies on that only fakes exercise
+- relies-on: <the behaviour of <API or service> the changed code depends on>
+  file: <path>:<line>
+  exercised-by: <the fake or mock that stands in for it> | nothing
+  if-wrong: <what the code then does — a missing result, or a wrong one>
 coverage:
 - <file>:<start>-<end>: <what you checked> | skipped — <reason>
 ```
