@@ -1059,7 +1059,8 @@ review, cancel, early wind-down) append `## Outcome`:
 - the intent coverage table, `not reviewed:` lines, and the refutation note;
 - the Review stats block, verbatim.
 Print the report's path on the line after the Review stats block, as the closing
-summary's last line. In the PR flow the report stays local; G7 posts nothing from it.
+summary's last line. In the PR flow the report stays local; G7's summary body is written
+for the PR on its own and never copies the report.
 Like the L2.6 ledger, the report is review bookkeeping, NOT a code edit, so the
 ZERO-edits rule doesn't cover it. It is never memory. You write it with `Write`, and
 reviewers never do.
@@ -1440,9 +1441,12 @@ going missing. Do not go looking for something to report to
 fill the silence.
 
 In the **GitHub PR flow** the trigger is the same, but two things still have to happen:
-the worktree exists and the review marker is set. Report clean, dispatch G7's CLEANUP
-(its zero-comments variant — reachable directly from here; G5.5 and G6 are skipped along
-with everything else), then remove the review marker per step 0.1. Closing out without
+the worktree exists and the review marker is set. Report clean, then show G7's summary
+body (`**Result:** No findings.`, with the settings table) and ask ONCE: **Post the
+summary to the PR (default)** / **Don't post**. A clean pass that leaves nothing on the
+PR is invisible to everyone but you. Dispatch G7's REVIEW-SUMMARY + CLEANUP (plain
+CLEANUP on "Don't post") — reachable directly from here; G5.5 and G6 are skipped along
+with everything else — then remove the review marker per step 0.1. Closing out without
 that dispatch leaks the worktree — and the clean report ends with the Review stats
 block and the run report's path here too.
 
@@ -1577,7 +1581,7 @@ the comment came from an automated review, and which version of it.
   post the literal `<version>`, and never guess a number: if the file cannot be read,
   the tag-line is `*— reviewed by code-critic*`.
 - It applies to everything this command posts to GitHub: an inline review comment, a
-  reply on an existing thread, and a review-level body if one is ever sent.
+  reply on an existing thread, and G7's review summary body.
 - Like the banner it is structural. Tone never changes it, and a user who amends the
   wording amends the prose above it; if their edit drops the line, put it back.
 - Exactly once per body, wording unchanged.
@@ -2158,11 +2162,53 @@ When every issue is queued or skipped, show the queue one last time (path:line +
 per comment) and confirm posting. **Before the dispatch, check every queued body ends
 with the tag-line** `*— reviewed by code-critic v<version>*`, and append it to any that does not —
 the worker posts bodies verbatim, so this is the last place it can be added. Then ONE `critic-worker` dispatch: *"BATCH-COMMENTS +
-CLEANUP task — post these <N> comments as one review on PR #N: <the list>. Then remove
+CLEANUP task — post these <N> comments as one review on PR #N, with this `review_body`:
+<the summary body below>: <the list>. Then remove
 the worktree at EXACTLY `<absolute path>`. If every comment posted, return
 `ok: <N> posted, <review_url>` + one `<path>:<line> <comment_url>` line per comment +
 the cleanup result; otherwise add one line per failed comment."* (Zero comments queued →
-the dispatch is just CLEANUP.)
+the summary body is still posted; see below. The dispatch is plain CLEANUP only when
+the user declines to post it.)
+
+**The review carries a summary body — every posted review, a clean one included.** It
+tells someone on GitHub, who was not in this session, what was reviewed and how the
+review was set up. Build it before the confirm above and show it with the queue; the
+user can amend it. Pass it to the worker as `review_body`, verbatim. Shape:
+```
+## code-critic review
+**Result:** <3 findings — 1 High, 2 Medium, + 2 nits. 4 posted as comments, 1 not posted.>
+   (clean: **Result:** No findings. | fix mode adds: <n> fixed in <sha>.)
+**What this change is for:** <L2.5's intent summary, verbatim> (<N> sources<; ticket
+<key> not fetched>)   (no source: Reviewed against the code only — no PR description,
+ticket or spec was found.)
+
+| Setting | Value |
+|---|---|
+| Version | v<version> |
+| Level | <low / medium / high> |
+| Categories | <the lenses that ran; a clean one with its `checked:` words> |
+| Reviewers | <one agent per category / one agent, all categories / peer / advisor / main agent> |
+| Models | reviewers: <model> · verifier: <model> · workers: haiku · orchestrator: <model> |
+| Verification | <n verified — c confirmed, p plausible, r refuted / skipped at level low> |
+| Passes | <Review stats' `Passes:` line> |
+| Extras | deep: <off / n passes> · independent: <on/off> · pre-existing: <on/off> · sharding: <off / n shards> |
+| Reviewed | <base>..<head sha, 7 chars> — <files> files, <lines> changed lines |
+
+*— reviewed by code-critic v<version>*
+```
+- **Models are the ones that actually ran**, from the same notes as the Review stats
+  block: the Tab 4 alias, or `session default` when the parameter was omitted; a peer's
+  own model as the plan named it. Name your own model for `orchestrator` if you know
+  it, else `session model`. Never guess a model name.
+- **Counts only for what was not posted.** A finding the user skipped is counted, never
+  described: they chose not to put it on the PR.
+- **Left out:** scores, token counts, the run report path, and anything from the ledger
+  of earlier runs.
+- The intent summary is the user-approved one. With no source, never print the summary
+  inferred from the diff.
+- Zero comments queued → the dispatch is *"REVIEW-SUMMARY + CLEANUP task — post this
+  body as a review with no inline comments on PR #N, then remove the worktree…"*, and
+  the return is `ok: summary posted, <review_url>`.
 
 **In fix mode, run L7.2's fix review first**, before anything is committed: its
 findings go back through G6's loop, and only then does publishing start.
