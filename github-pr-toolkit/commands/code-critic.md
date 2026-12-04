@@ -995,8 +995,9 @@ one agent each`. Without any of them, leave the line out.
   approves the plan knowing what the change is for; a plan without it is not shown.
 - **Target:** base spec, files, changed lines, untracked files, level, intent source,
   known findings loaded from the ledger.
-- **Who and on what model:** the path; the Tab 4 alias or `session default`; each peer's
-  own model, or `own model (unknown)`.
+- **Who and on what model:** the path; the model by name (the Tab 4 choice, or for
+  **Default** the model you are running on, written `<name> (session default)`); each
+  peer's own model, or `own model (unknown)`.
 - **Sharding, stated on its own line, before the table** (fan-out path only; the
   other paths never shard). It is off by default:
   - Off, diff under 5 files and 200 changed lines: `Sharding: off (diff is small).`
@@ -1897,8 +1898,10 @@ Six sourcing rules govern every line:
    Code does not). Copy such numbers verbatim as each dispatch returns. If a result
    carried none, that line reads `tokens: not reported` — an estimated or "typical"
    number is a fabricated one.
-2. **What you always know, say.** Model per dispatch (you set it: the Tab 4 alias, or
-   `session default` when you omitted the parameter; workers are `haiku` by frontmatter;
+2. **What you always know, say.** Model per dispatch, by name (you set it: the Tab 4 alias, or,
+   when you omitted the parameter, the model you are running on, since the reviewers
+   inherit it: write `<name> (session default)`, never `session default` alone; your
+   own model is named in your system prompt; workers are `haiku` by frontmatter;
    a peer's own model as the plan line named it, or `own model (unknown)`),
    the number of agents and which, and the number of worker dispatches. These need no
    metadata.
@@ -2197,9 +2200,13 @@ ticket or spec was found.)
 *— reviewed by code-critic v<version>*
 ```
 - **Models are the ones that actually ran**, from the same notes as the Review stats
-  block: the Tab 4 alias, or `session default` when the parameter was omitted; a peer's
-  own model as the plan named it. Name your own model for `orchestrator` if you know
-  it, else `session model`. Never guess a model name.
+  block. Every entry is a model name. When Tab 4 was **Default** the parameter was
+  omitted and the reviewers and verifier inherited YOUR model, so write the model you
+  are running on (your system prompt names it), e.g. `Fable 5.2 (session default)`.
+  The bare words `session default` or `session model` never appear in the table.
+  `orchestrator` is that same model of yours. A peer's own model is as the plan named
+  it. Only when your system prompt does not name your model, write `not reported`.
+  Never guess a model name.
 - **Counts only for what was not posted.** A finding the user skipped is counted, never
   described: they chose not to put it on the PR.
 - **Left out:** scores, token counts, the run report path, and anything from the ledger
