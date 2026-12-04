@@ -421,6 +421,13 @@ existing thread — ends with `*— reviewed by code-critic v<version>*` on its 
 reader who was not in the session knows it came from an automated review. Tone never
 changes it, and it is put back if an edit to the wording drops it.
 
+The review also carries a **summary body**, on a clean review too (you are asked once
+before a clean one is posted). It states the result by severity and how many findings
+were posted, what the change is for, and a settings table: plugin version, level,
+categories, reviewer path, the models that ran, verification counts, passes and what
+each was briefed with, extras, and the commit range reviewed. Findings you chose not
+to post are counted, never described. Scores and token counts are left out.
+
 ### Posted comments lead with a colour-coded severity banner
 
 Every inline comment code-critic drafts onto a PR opens with its severity as the first

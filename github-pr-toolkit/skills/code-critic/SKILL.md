@@ -174,7 +174,7 @@ shields.io badge (external request per comment; breaks air-gapped, camo can serv
 Emoji render the same in the web UI, email, the API, and a terminal. The severity WORD
 always accompanies the dot — colour alone never carries it. The banner is structural, so
 all three feedback tones emit it identically; in-session rendering keeps `[Critical]`.
-**Every posted body ENDS with the tag-line** `*— reviewed by code-critic v<version>*` — its own last
+**Every posted review carries a summary body** (a clean one too, after one ask): result, intent summary, and a settings table with version, level, categories, models, verification, passes and extras — see G7. **Every posted body ENDS with the tag-line** `*— reviewed by code-critic v<version>*` — its own last
 line, after a blank line, on every comment or reply this flow posts to GitHub; also
 structural, and re-added if a user's edit drops it.
 

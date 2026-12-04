@@ -163,6 +163,14 @@ number: post what you were given, and never add or change a version); never trim
   Never submit per comment; never open more than one review.
   (Fallback for a server without pending reviews: per-comment
   `gh api repos/<O>/<R>/pulls/<N>/comments -f body=… -f commit_id=<headSha> -f path=… -F line=… -f side=RIGHT`.)
+- **`review_body`** — when the task supplies one, it is the review's own body: pass it
+  as `body` on the `submit_pending` call (or on `create` if the server takes it only
+  there), EXACTLY as given, tag-line included. Never write, shorten or add to it.
+  On the per-comment fallback, post it once with
+  `gh api repos/<O>/<R>/pulls/<N>/reviews -f event=COMMENT -f body=…`.
+- **REVIEW-SUMMARY** (no inline comments) — post `review_body` alone as one review:
+  `pull_request_review_write (method: create, event:"COMMENT", body)`, or the `gh api`
+  call above. Return `ok: summary posted, <review_url>`.
 - If `submit_pending` fails after comments were added: report exactly that (the review
   is left pending on the PR) — do NOT retry the submit more than once, do NOT open a
   second review, do NOT fall back to per-comment posting unless the task said to.

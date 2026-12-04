@@ -65,7 +65,9 @@ batched into a single question. You can fix things locally, or post inline
 comments as one review. Each posted comment opens with a colour-coded severity
 banner (🔴 CRITICAL … ⚪ NIT), uses the feedback tone you've configured
 (terse, balanced, or suggestion), and ends with the tag-line
-*— reviewed by code-critic v<version>*. The review level
+*— reviewed by code-critic v<version>*. The review itself carries a summary: the result,
+what the change is for, and the settings used (version, level, categories, models,
+verification, passes, extras). A clean review posts that summary too. The review level
 (`--level low|medium|high`, default `medium`) decides what happens to a finding that
 isn't material.
 
