@@ -14,10 +14,13 @@ review. Follow the steps below in order.
   `github-pr-toolkit:github-worker`, and a re-run proceeds. The rule stands regardless,
   because raw API payloads must never enter your context. Delegate to **`critic-worker`** (this flow's writes) or **`github-worker`**
   (general PR read/list/create/update) via the Task tool.
-- You **never run remote-mutating git** (`push`/`commit`/`pull`/`worktree`) during a
-  review — `critic-worker` owns worktree and commit/push sequencing. *This* half is
-  review-scoped and applies to THIS session only, which is why ordinary committing works
-  again the moment the review ends.
+- **Outbound git is delegated by default, not blocked.** The PR worktree checkout and
+  any commit/push go to `critic-worker`, which owns that sequencing. No hook enforces
+  this any more (the review lock that used to block `push`/`commit`/`pull`/`worktree` in
+  this session was removed in 0.50.0). The one piece you do yourself: a worktree YOU
+  created is yours to remove, with a plain `git worktree remove <path>` and never
+  `--force`. The guard lets a worker remove only a tree a worker created, so do not
+  dispatch that removal.
 - **You never merge the PR on your own initiative — and never offer or suggest one.**
   Posting the review (G7) and the closing summary END the run. Not because the review
   came back clean, every comment posted, or the fixes were pushed. Merging is the
@@ -106,12 +109,13 @@ Optional argument (a PR number/URL, or `--branch <ref>` / `--against <ref>`): `$
 
 ## Step 0 — Activate the guard, pick the mode
 
-**0.1 Arm the review lock (self-healing, session-named).** The lock file is NAMED after
-this session, so the guard constrains only this session and concurrent reviews in the same
-repo each hold their own lock:
+**0.1 Touch the run marker (session-named).** The file is NAMED after this session, so
+concurrent reviews in the same repo each hold their own:
 `touch "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.lock"`
-— but if `$CLAUDE_CODE_SESSION_ID` is empty/unset, arm the bare fallback instead
-(`touch "$(git rev-parse --git-common-dir)/code-critic.lock"`, which blocks all sessions).
+— but if `$CLAUDE_CODE_SESSION_ID` is empty/unset, touch the bare fallback instead
+(`touch "$(git rev-parse --git-common-dir)/code-critic.lock"`). Despite the `.lock` name
+it blocks nothing: it only marks "a review run is in progress" for the L7.1 checkpoint
+hook and for peer dispatch.
 **Also arm the assessment marker** in the same breath —
 `touch "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"` (bare
 `code-critic.assessing` under the fallback). This one turns on the STATIC-review gate
@@ -139,8 +143,8 @@ escalating to force. A leftover worktree costs disk; a removed one can cost work
 **Run the arming command yourself, from the checkout you are reviewing in.** The markers
 live in the repo's common git dir (`git rev-parse --git-common-dir`), which is where the
 guard looks: in a linked worktree `.git` is a file, so `$PWD/.git/…` fails there with
-"Not a directory" and arms nothing. On EVERY exit path (success, abort, or error) you MUST remove the lock YOU
-armed (the session-named one — or the bare `code-critic.lock` only if you armed the
+"Not a directory" and arms nothing. On EVERY exit path (success, abort, or error) you MUST remove the run marker YOU
+touched (the session-named one — or the bare `code-critic.lock` only if you armed the
 fallback; another session may own it): e.g.
 `rm -f "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID}.lock"` — tell the user if you
 couldn't. Clear the assessment marker too on every exit path if it's still present
@@ -1040,7 +1044,7 @@ else** │ **Cancel**.
   **Lower the verifier ceiling** │ **Skip the fix review**. Dropping the independent
   pass goes through Other.
 - After either, rebuild the plan and ask again.
-- **Cancel** ends the run: release the guard marker and session lock (Step 0), in the PR
+- **Cancel** ends the run: release the assessment marker and session run marker (Step 0), in the PR
   flow run G7's zero-comments CLEANUP, and finish with the report and the Review stats
   block.
 
@@ -1435,7 +1439,7 @@ that ran, the base spec, the file count, and the drop note if anything was dropp
 ("reviewed clean; 3 findings dropped for scope"). "Reviewed and clean" must never read as
 "the review didn't happen", and a silent clean over dropped findings violates the
 disclosure rule above. Then STOP: create no task list, skip L6 and L7, remove the
-assessment marker AND the session lock (Step 0), and close out — with no findings there
+assessment marker AND the session run marker (Step 0), and close out — with no findings there
 are no fixes, so L8 has nothing to commit, but the clean report still **ends with the
 Review stats block** (defined in L8), then the L4.0 run report's path, with its
 `## Outcome` appended: agents ran on chosen models whether or not they
@@ -1756,7 +1760,7 @@ the nits" pulls them back in.
 Once the user has chosen, the assessment phase is over — **remove the assessment marker**
 (`rm -f "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"`; bare variant under
 the fallback) so that any tests you now run as part of an approved fix are no longer gated.
-The session lock stays until final exit.
+The session run marker stays until final exit.
 
 Whenever you present selectable options (here and in L7), remind the user they can press
 **Tab on an option to amend it** — e.g. adjust a recommended action's wording or scope —
@@ -2102,7 +2106,7 @@ decides — but they change the default in G6.
 ## G6 — Act on each issue, issue-by-issue
 The findings are now presented and deduped — the assessment phase is over, so **remove the
 assessment marker** (`rm -f "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"`;
-bare variant under the fallback) before entering the loop. The session lock stays until
+bare variant under the fallback) before entering the loop. The session run marker stays until
 final exit.
 Loop over the list one at a time (Nits excepted — they were batched in L5). For each,
 show the issue **led by its severity** (per L5's rule — carry it into the AskUserQuestion

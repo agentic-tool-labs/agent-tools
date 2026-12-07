@@ -2,7 +2,7 @@ import type { Register } from 'claude-code'
 
 // Bridges hooks/guard.mjs into the mod API. Organization-managed Claude Code skips a user-installed plugin's classic
 // hook entries and runs only its mod, so every rule the guard enforces must reach the call from here too: the hard
-// blocks (merge gate, destruction gate, outbound git) as a tool.call deny, the subagent grants as a tool.check allow,
+// blocks (merge gate, destruction gate) as a tool.call deny, the subagent grants as a tool.check allow,
 // and the one-time nudges as a tool result. The decisions stay in guard.mjs (run with --mod-nudge); this module only
 // feeds it the call and applies the answer. Where the classic entry also runs, it agrees; a second identical answer
 // is harmless.

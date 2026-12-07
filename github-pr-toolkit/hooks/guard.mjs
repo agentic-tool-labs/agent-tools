@@ -13,7 +13,7 @@
 // the once-per-session stop instead prints a PreToolUse deny as JSON and exits 0
 // (see stopOnce).
 //
-// THREE TIERS, and the distinctions matter:
+// TWO TIERS, and the distinction matters:
 //
 //   ONCE PER SESSION — always on, the same in or out of a review, because the
 //   reason for delegating has nothing to do with a review being in progress.
@@ -27,17 +27,8 @@
 //   These two are deliberately symmetric: one rule and one one-shot cover both.
 //   Holding the MCP door while leaving the `gh` window open just relocates the
 //   same mistake, which is exactly what happened before `gh` was covered: with
-//   no review armed, the orchestrator fell back to `gh pr create` and nothing
+//   no review running, the orchestrator fell back to `gh pr create` and nothing
 //   stopped it.
-//
-//   ARMED ONLY — for the DURATION of a code-critic review, in the SESSION that
-//   initiated it:
-//     - remote-mutating git: push / pull / commit / worktree
-//   These stay lock-scoped on purpose. They are plain git against whatever
-//   remote the repo has, not GitHub API access, and an always-on block would
-//   stop ordinary committing in every session the plugin is installed in — far
-//   past what this plugin has any business governing. During a review they ARE
-//   blocked, because `critic-worker` owns the worktree/commit/push sequencing.
 //
 //   WORKER-SCOPED — always on, for THIS PLUGIN'S OWN subagents only
 //   (`critic-worker`, `github-worker`, `code-reviewer-*`):
@@ -47,13 +38,14 @@
 //     - merging a PR (`gh pr merge`, `gh api …/pulls/N/merge`, the GraphQL
 //       merge mutations, any merge / auto-merge MCP tool) — see MERGE GATE
 //     - `git worktree remove` is allowed ONLY for a path this plugin recorded
-//       creating — or one this session's main agent created, when that tree is
-//       clean and has nothing unpushed — and NEVER with `--force`.
+//       creating, and NEVER with `--force`. A tree the main agent made is the
+//       main agent's to remove, under the user's own permission rules.
 //
-//   WHY THIS TIER EXISTS — read before touching it. The two tiers above gate
-//   WHO runs a command, not WHAT it does, and the subagent branch below exits
-//   before either of them. So delegation LAUNDERED them: the orchestrator,
-//   correctly blocked from `git worktree` by the armed tier, wrote
+//   WHY THIS TIER EXISTS — read before touching it. A rule that gates WHO runs
+//   a command, not WHAT it does, is LAUNDERED by delegation. This guard once had
+//   such a rule (the main agent was blocked from `git push|commit|worktree|pull`
+//   for the duration of a review; removed in 0.50.0): the orchestrator,
+//   correctly blocked from `git worktree` by it, wrote
 //   `git worktree remove --force <a worktree it did not create>` into a
 //   critic-worker dispatch instead. The target held 8 unpushed commits belonging
 //   to unrelated work. Nothing in the hook or the playbook would have stopped it;
@@ -73,9 +65,7 @@
 //   Two invariants follow, and neither is expressible as "who runs git":
 //     1. A review may destroy ONLY the worktree it created — the ledger, not a
 //        path heuristic, is what distinguishes its own scratch checkout from
-//        someone else's work sitting in the same directory. A tree the same
-//        session's main agent created counts only while the guard itself can see
-//        it holds no work: clean, and HEAD reachable from a remote.
+//        someone else's work sitting in the same directory.
 //     2. `--force` is never delegated. Needing force MEANS "there is work here
 //        I would destroy", which is the strongest available signal that a human
 //        must decide. A failed plain removal is recoverable and reports back;
@@ -86,18 +76,16 @@
 //   an error the orchestrator must surface, which is the outcome that was
 //   missing here.
 //
-// Scope — SESSION-NAMED lock files. The /code-critic command arms the guard at
-// step 0 by touching `<git-common-dir>/code-critic-<session_id>.lock` (using
-// $CLAUDE_CODE_SESSION_ID) and removes it on every exit path. The guard blocks
-// only when the lock named after the hook input's OWN `session_id` exists —
-// other sessions in the same repo are untouched, and two concurrent reviews
-// each hold their own lock without clobbering each other. A freshness guard
-// ignores a lock older than MAX_AGE_MS so a crashed run can't silently block a
-// future session that reuses the ID. `<git-common-dir>` is what
-// `git rev-parse --git-common-dir` prints (see marker-dir.mjs): the main repo's
-// `.git` even from a linked worktree, where `<cwd>/.git` is a file.
+// MARKER FILES live in `<git-common-dir>`: what `git rev-parse --git-common-dir`
+// prints (see marker-dir.mjs), the main repo's `.git` even from a linked
+// worktree, where `<cwd>/.git` is a file. The /code-critic command touches
+// `code-critic-<session_id>.lock` at step 0 and removes it on every exit path.
+// Despite the name it BLOCKS NOTHING here: it only marks "a review run is in
+// progress" for hooks/context-watch.mjs and the peer-dispatch skill. The one
+// marker this guard reads is `.assessing` (below), ignored once older than
+// MAX_AGE_MS so a crashed run cannot nudge a later session forever.
 //
-// MOD MODE: every hard block (merge gate, destruction gate, outbound git) is
+// MOD MODE: every hard block (merge gate, destruction gate) is
 // answered as `{"deny": text}` and every subagent grant as `{"allow": reason}`
 // (see block/grant). Besides those, the two one-time nudges (the first-GitHub-call stop and the assessing
 // gate's run-code nudge) are delivered by the mod in hooks/register.ts, which runs
@@ -110,16 +98,8 @@
 // the `.assessing` marker is looked up under that cwd. Whichever side runs first
 // records the command's hash in the marker, so the other passes it.
 //
-// Fallback: a bare `<git-common-dir>/code-critic.lock` (armed when the session-id env
-// var was unavailable) blocks ALL sessions — safe-but-blunt legacy behavior.
-//
-// What stays allowed to the main agent during its own review: read-only git
-// (diff/log/status/show) AND `git fetch` — fetch publishes nothing and the
-// orchestrator needs it to diff against a fresh `origin/<base>` (diff generation
-// is deliberately NOT delegated to Haiku).
-//
-// ASSESSMENT GATE — a SECOND, narrower marker: `code-critic-<sid>.assessing`
-// (armed alongside the lock at step 0, removed once the findings are presented
+// ASSESSMENT GATE — its marker is `code-critic-<sid>.assessing`
+// (touched alongside the run marker at step 0, removed once the findings are presented
 // and the user has chosen how to proceed at L6/G6). While it exists, the review
 // is a STATIC pass over the diff: the main agent must not run tests, execute
 // code, or shell out to diagnostic tooling to self-verify whether a finding is
@@ -145,12 +125,11 @@
 
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { markerDir } from './marker-dir.mjs';
 
-// 8h — bounds a stale-lock footgun. DUPLICATED, deliberately, in two prompt files that
+// 8h — bounds a stale-marker footgun. DUPLICATED, deliberately, in two prompt files that
 // cannot import from here: `commands/code-critic.md` step 0.1 (`find … -mmin +480`,
 // which sweeps stale markers when arming) and `commands/doctor.md` step 0.1 (same
 // `-mmin +480`, which classifies markers as litter vs. possibly-live). 480 min = 8h.
@@ -243,19 +222,13 @@ const RUNNER_HEADS = new Set([
 ]);
 const SCRIPT_FILE = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|php)$/;
 
-// WORKER-SCOPED TIER (third tier in the header). Ledger of worktree paths this
+// WORKER-SCOPED TIER (second tier in the header). Ledger of worktree paths this
 // plugin's workers were seen creating, one `<session_id>\t<abs path>` per line in
 // the common git dir. A `git worktree remove` is allowed for a path listed here.
 // Recorded at PreToolUse, i.e. BEFORE the `add` runs: an add that then fails
 // still gets a line, which is harmless — removing a path that was never created
 // fails on its own. The reverse default is the dangerous one, so it is not used.
 const WORKTREE_LEDGER = 'code-critic-worktrees';
-// Second ledger, same format: worktrees the MAIN agent of a session was seen
-// creating (outside a review — armed, it cannot run `git worktree` at all). An
-// entry here is weaker than one above: it lets a worker remove the path only for
-// the SAME session, and only when the tree is clean with nothing unpushed (see
-// worktreeDenial). Kept in its own file so it can never satisfy the rule above.
-const SESSION_WORKTREE_LEDGER = 'code-critic-session-worktrees';
 
 // Destructive git these workers never need. `true` denies the whole subcommand;
 // a RegExp denies only when the argument string matches, so the playbook's plain
@@ -301,16 +274,6 @@ function readInput() {
   }
 }
 
-// Armed for THIS session (session-named lock), or for everyone (bare legacy
-// lock, written when the arming step had no session id)?
-function reviewArmed() {
-  return (
-    (input.session_id &&
-      lockActive(input.cwd, `code-critic-${input.session_id}.lock`)) ||
-    lockActive(input.cwd, 'code-critic.lock')
-  );
-}
-
 const MERGE_DENIED =
   'github-pr-toolkit merge gate: merging a pull request is the USER\'s decision. ' +
   'This plugin\'s workers and review agents never merge or enable auto-merge. ' +
@@ -352,8 +315,7 @@ const cmd = (input.tool_input && input.tool_input.command) || '';
 const isToolkitMcp = /^mcp__plugin_github-pr-toolkit_github__/.test(tool);
 
 // MERGE GATE — a merge is the user's call, never a delegate's. Denied to this
-// plugin's own agents (critic-worker, github-worker, code-reviewer-*), armed or
-// not. The main agent is NOT gated: when the user asks for a merge, the main
+// plugin's own agents (critic-worker, github-worker, code-reviewer-*). The main agent is NOT gated: when the user asks for a merge, the main
 // agent runs it itself under the user's own permission rules (prose in
 // commands/code-critic.md keeps it from merging unasked). It runs first, ahead of
 // the subagent grants, which would otherwise allow a merge MCP tool by name.
@@ -382,7 +344,7 @@ if (input.agent_id) {
     input.agent_type || ''
   );
 
-  // WORKER-SCOPED DESTRUCTION GATE — the third tier, and the FIRST thing that
+  // WORKER-SCOPED DESTRUCTION GATE — the second tier, and the FIRST thing that
   // runs in this branch. It must precede the grants below and the `exit 0` at
   // the end: everything here is a decision about a command this plugin's own
   // agents are about to run with nothing reliably interposing a human, and the
@@ -394,7 +356,7 @@ if (input.agent_id) {
   // git and redirection, but `git clean -fd` and `git reset --hard` sit inside
   // its allowed heads, which is the same laundering by a different door.
   if (tool === 'Bash' && (worker || isPluginReviewer(input.agent_type))) {
-    const denial = destructiveDenial(cmd, input.cwd, input.session_id);
+    const denial = destructiveDenial(cmd, input.cwd);
     if (denial) {
       block(
         `github-pr-toolkit destruction gate: ${denial} A dispatched task does ` +
@@ -454,10 +416,7 @@ const covered =
   /^mcp__github__/.test(tool) ||
   (tool === 'Bash' && isGhBlocked(cmd));
 
-// The Bash rules below apply only during an active code-critic review.
-const armed = reviewArmed();
-
-// Assessment gate. Independent of the outbound lock: only while the `.assessing`
+// Assessment gate. Only while the `.assessing`
 // marker is live (step 0 → the user has chosen how to proceed at L6/G6). Before
 // that, the review is static. A command that runs code (RUNNER_HEADS) is blocked
 // ONCE with a nudge to present-and-ask; re-running the identical command goes
@@ -498,34 +457,6 @@ if (
     process.stderr.write(message);
     process.exit(2);
   }
-}
-
-if (!armed) {
-  if (tool === 'Bash' && input.session_id) {
-    recordWorktreeAdds(cmd, input.cwd, input.session_id, SESSION_WORKTREE_LEDGER);
-  }
-  if (covered) stopOnce(input.session_id);
-  process.exit(0);
-}
-
-// Remote-mutating git must be delegated FOR THE DURATION OF A REVIEW —
-// `critic-worker` owns worktree/commit/push sequencing. `gh` and the GitHub MCP
-// tools are not handled here but by stopOnce at the exit points. `git fetch` and
-// read-only git
-// (diff/log/status/show) stay allowed so the orchestrator can generate diffs
-// itself against a fresh origin/<base>.
-const isOutboundGit =
-  tool === 'Bash' &&
-  /(^|[\s;&|(])git\s+(push|commit|worktree|pull)\b/.test(cmd);
-
-if (isOutboundGit) {
-  block( // before the one-time stop, so a blocked call leaves it unspent
-    'code-critic guard: the main agent must not run remote-mutating git during a ' +
-      'review. Delegate this to the `critic-worker` Haiku subagent via the Task ' +
-      'tool — worktree checkout and any commit/push go through the worker. ' +
-      '(git fetch/diff/log/status/show are allowed — generate diffs yourself.) ' +
-      `Blocked: \`${cmd}\``
-  );
 }
 
 if (covered) stopOnce(input.session_id);
@@ -825,47 +756,31 @@ function worktreeAddPath(rest) {
   return positional[1] || null; // [0] is `add`
 }
 
-// `sid` given: the line must also carry that session id.
-function isRecordedWorktree(cwd, target, ledgerName = WORKTREE_LEDGER, sid) {
+function isRecordedWorktree(cwd, target) {
   const want = normalizeWorktreePath(target);
   if (!want.startsWith('/')) return false; // the playbook mandates an ABSOLUTE path
   try {
-    const ledger = readFileSync(join(markerDir(cwd), ledgerName), 'utf8');
-    return ledger.split('\n').some((l) => {
-      if (!l) return false;
-      const cols = l.split('\t');
-      return (
-        normalizeWorktreePath(cols[cols.length - 1]) === want &&
-        (sid === undefined || cols[0] === sid)
-      );
-    });
+    const ledger = readFileSync(join(markerDir(cwd), WORKTREE_LEDGER), 'utf8');
+    return ledger
+      .split('\n')
+      .some((l) => l && normalizeWorktreePath(l.split('\t').pop()) === want);
   } catch {
     return false; // no ledger → this plugin has created nothing → remove nothing
   }
 }
 
-// Workers record into WORKTREE_LEDGER and must give an absolute path. The main
-// agent records into SESSION_WORKTREE_LEDGER, where a relative path is resolved
-// against the hook's cwd. ponytail: that is wrong after `cd x && git worktree
-// add rel` and unknowable for `"$VAR"` paths — such a tree goes unrecorded (or
-// recorded at a path that does not exist), which costs a removal denial, never
-// a wrong allow; `git -C` with a relative path is skipped outright.
-function recordWorktreeAdds(command, cwd, sid, ledgerName = WORKTREE_LEDGER) {
-  const session = ledgerName === SESSION_WORKTREE_LEDGER;
+function recordWorktreeAdds(command, cwd, sid) {
   for (const c of commands(command)) {
     if (c.head !== 'git') continue;
     const a = gitSubcommand(c.args);
     if (a[0] !== 'worktree') continue;
     const rest = a.slice(1);
     if (!rest.includes('add')) continue;
-    let path = normalizeWorktreePath(worktreeAddPath(rest));
-    if (session && path && !path.startsWith('/') && !c.args.includes('-C')) {
-      path = resolve(cwd || process.cwd(), path);
-    }
+    const path = normalizeWorktreePath(worktreeAddPath(rest));
     if (!path.startsWith('/')) continue;
-    if (isRecordedWorktree(cwd, path, ledgerName, session ? sid : undefined)) continue;
+    if (isRecordedWorktree(cwd, path)) continue;
     try {
-      appendFileSync(join(markerDir(cwd), ledgerName), `${sid || 'unknown'}\t${path}\n`);
+      appendFileSync(join(markerDir(cwd), WORKTREE_LEDGER), `${sid || 'unknown'}\t${path}\n`);
     } catch {
       // Best effort. A ledger write that fails costs a later CLEANUP denial (the
       // worktree leaks and the user is told) — never a blocked `add`.
@@ -873,30 +788,8 @@ function recordWorktreeAdds(command, cwd, sid, ledgerName = WORKTREE_LEDGER) {
   }
 }
 
-// Why removing `target` could lose work, or null when it cannot: uncommitted or
-// untracked files, or a HEAD commit no remote ref reaches (`--not --remotes`
-// rather than `@{u}..`, which errors on the detached HEAD a review tree has).
-// Any git failure counts as "could lose work".
-function worktreeHoldsWork(target) {
-  const git = (...args) =>
-    execFileSync('git', ['-C', target, ...args], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 10000,
-    }).trim();
-  try {
-    if (git('status', '--porcelain')) return 'it has uncommitted or untracked files';
-    if (git('rev-list', '-n', '1', 'HEAD', '--not', '--remotes')) {
-      return 'its HEAD has commits that are on no remote';
-    }
-    return null;
-  } catch {
-    return 'its state could not be read';
-  }
-}
-
 // `git worktree …` for this plugin's own agents. Returns a denial sentence or null.
-function worktreeDenial(rest, cwd, sid) {
+function worktreeDenial(rest, cwd) {
   const positional = rest.filter((t) => !t.startsWith('-'));
   const op = positional[0];
   if (op === 'add' || op === 'list' || op === 'lock' || op === 'unlock') {
@@ -915,22 +808,16 @@ function worktreeDenial(rest, cwd, sid) {
   const target = positional[1];
   if (!target) return '`git worktree remove` with no explicit path.';
   if (isRecordedWorktree(cwd, target)) return null;
-  // A tree this session's own main agent created: removable when nothing in it
-  // can be lost.
-  if (sid && isRecordedWorktree(cwd, target, SESSION_WORKTREE_LEDGER, sid)) {
-    const work = worktreeHoldsWork(normalizeWorktreePath(target));
-    if (!work) return null;
-    return `\`${target}\` was created by this session, but ${work}, so removing it is the user's call.`;
-  }
   return (
-    `\`${target}\` is not a worktree this plugin or this session recorded creating, so removing ` +
-    'it is not this review\'s call — it may be unrelated work (a leftover from a ' +
+    `\`${target}\` is not a worktree this plugin's workers recorded creating, so a ` +
+    'worker may not remove it. If the main agent made it, the main agent removes ' +
+    'it itself; otherwise it may be unrelated work (a leftover from a ' +
     'crashed run is still someone\'s branch, possibly with unpushed commits).'
   );
 }
 
 // The worker-scoped tier's single decision. Returns a denial sentence or null.
-function destructiveDenial(command, cwd, sid) {
+function destructiveDenial(command, cwd) {
   for (const c of commands(command)) {
     const argstr = c.args.join(' ');
 
@@ -938,7 +825,7 @@ function destructiveDenial(command, cwd, sid) {
       const a = gitSubcommand(c.args);
       if (!a.length) continue;
       if (a[0] === 'worktree') {
-        const denial = worktreeDenial(a.slice(1), cwd, sid);
+        const denial = worktreeDenial(a.slice(1), cwd);
         if (denial) return denial;
         continue;
       }

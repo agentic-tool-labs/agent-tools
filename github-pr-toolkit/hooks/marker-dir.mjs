@@ -1,4 +1,4 @@
-// Where code-critic's marker files live: the lock, `.assessing`, `.ctxmark` and
+// Where code-critic's marker files live: the run marker (`.lock`), `.assessing`, `.ctxmark` and
 // the worktree ledgers. It is the repo's COMMON git dir — the same value as
 // `git rev-parse --git-common-dir`, which the command and skill use to arm them —
 // so a session running in a linked worktree (where `.git` is a file, not a

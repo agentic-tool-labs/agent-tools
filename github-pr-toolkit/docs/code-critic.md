@@ -127,36 +127,34 @@ only after you've decided at L6. With no memory tooling, all of this is skipped 
   `git commit`/`push`. It hands back short, verifiable results that the orchestrator
   cross-checks against local git.
 
-A **PreToolUse guard hook** enforces the split, in three tiers.
+A **PreToolUse guard hook** enforces the split, in two tiers.
 
-**Once per session, always on** — no lock needed, the same in or out of a review. Both
+**Once per session, always on** — the same in or out of a review. Both
 routes to GitHub belong to the workers: the plugin's GitHub MCP tools
 (`mcp__plugin_github-pr-toolkit_github__*`) and the **`gh` CLI**. The main agent's first
 call to either in a session is held once, with a redirect to
 `github-pr-toolkit:github-worker`; a re-run proceeds under the user's normal permission
 rules, and nothing is held again that session. These are deliberately symmetric — one
 rule and one hold cover both — because gating one transport while leaving the other
-open just relocates the mistake — with no review armed, an orchestrator that can't call `create_pull_request`
+open just relocates the mistake — outside a review, an orchestrator that can't call `create_pull_request`
 will reach for `gh pr create` instead. The reason for delegating doesn't depend on a
 review being in progress, so neither does the rule. Two carve-outs, both local
 credential checks that return no repository data: `gh auth status` and `gh --version` —
 `/github-pr-toolkit:doctor` and resolve-pr-comments' step 0.3 need them precisely when
 the MCP path is broken.
 
-**Armed only** — remote-mutating git (`push`/`commit`/`pull`/`worktree`) is blocked for
-the duration of a review and **scoped to the initiating session**: the self-healing lock
-file is *named* after that session (`code-critic-<session_id>.lock` in the repo's common
-git dir, so it works from a linked worktree too), so other
-Claude Code sessions in the same repo are never blocked, and two concurrent reviews each
-hold their own lock. This tier stays lock-scoped on purpose — it's plain git against
-whatever remote the repo has, not GitHub API access, and blocking it always would stop
-ordinary committing in every session the plugin is installed in. `git fetch` and
-read-only git stay allowed throughout.
+Remote-mutating git (`push`/`commit`/`pull`/`worktree`) is **not blocked** for the main
+agent, in or out of a review. Before 0.50.0 a session-named lock blocked it for the
+duration of a review; that tier was removed. The file it used
+(`code-critic-<session_id>.lock` in the repo's common git dir) is still touched at step 0,
+but only as a "review run in progress" marker for the checkpoint hook and peer dispatch.
+The command still delegates checkout, commit and push to `critic-worker` by default.
 
 **Worker-scoped** — always on, and pointed at this plugin's *own* subagents rather than at
-the main agent. The two tiers above gate **who** runs a command; this one gates **what it
-does**, because delegation laundered them both. The orchestrator, correctly blocked from
-`git worktree` by the armed tier, wrote `git worktree remove --force <a worktree it had
+the main agent. A rule that gates **who** runs a command is laundered by delegation; this
+tier gates **what it does**. It comes from an incident under an earlier rule, since
+removed, that blocked the main agent from `git worktree` during a review: the
+orchestrator, correctly blocked, wrote `git worktree remove --force <a worktree it had
 not created>` into a `critic-worker` dispatch instead. The target held eight unpushed
 commits of unrelated work, and nothing in the hook or the playbooks would have stopped it
 — a human reading the dispatch text did, before it was sent. Do not talk yourself out of
@@ -168,10 +166,9 @@ the consequence. So `critic-worker`, `github-worker`, and every
 `code-reviewer-*` agent are denied destructive git (`reset --hard`, `clean`, `checkout`,
 `branch -D`, force-push, `commit --amend`, `rebase`, `worktree prune`) plus recursive `rm`
 — and `git worktree remove` is allowed **only** for a path the guard recorded this plugin
-creating (a ledger at `.git/code-critic-worktrees`, written when it sees `worktree add`),
-or for a tree the same session's main agent created, when that tree is clean and its HEAD
-is on a remote (so a lane can have its own review trees removed without asking you) —
-**never** with `--force`. Two invariants that "who runs git" cannot express: a review may
+creating (a ledger at `.git/code-critic-worktrees`, written when it sees a worker's
+`worktree add`) — **never** with `--force`. A tree the main agent created is the main
+agent's to remove itself, under your normal permission rules. Two invariants that "who runs git" cannot express: a review may
 destroy only the worktree it created, and needing `--force` means there is work here worth
 asking a human about, so force is never delegated. The worker playbooks (fetch, worktree
 add, commit, push, comment posting) touch none of it, so the flows pay nothing. The same agents are also denied any PR

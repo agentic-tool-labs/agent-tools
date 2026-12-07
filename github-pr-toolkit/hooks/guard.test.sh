@@ -121,28 +121,33 @@ expect stopped 'timeout 5 gh pr list'         "$(bash_input '"timeout 5 gh pr li
 expect silent 'bash -c with diagnostic only' "$(bash_input '"bash -c \"gh auth status\""' w8)"
 expect silent 'bash -c unrelated'            "$(bash_input '"bash -c \"npm test\""' w9)"
 
-echo "=== armed-only git tier: UNARMED, so allowed ==="
-check 0 'git commit unarmed'           "$(bash_input '"git commit -m wip"')"
-check 0 'git push unarmed'             "$(bash_input '"git push origin main"')"
-check 0 'git worktree unarmed'         "$(bash_input '"git worktree add /tmp/x"')"
+echo "=== main-agent git is never blocked by this hook ==="
+check 0 'git commit'                   "$(bash_input '"git commit -m wip"')"
+check 0 'git push'                     "$(bash_input '"git push origin main"')"
+check 0 'git worktree'                 "$(bash_input '"git worktree add /tmp/x"')"
 check 0 'git diff'                     "$(bash_input '"git diff origin/main"')"
-check 0 'npm test unarmed'             "$(bash_input '"npm test"')"
+check 0 'npm test'                     "$(bash_input '"npm test"')"
 
-echo "=== armed: outbound git blocked, fetch/diff allowed, gh gets the same stop ==="
-touch "$SANDBOX/.git/code-critic-S1.lock"
-check 2 'git commit ARMED'             "$(bash_input '"git commit -m wip"')"
-check 2 'git push ARMED'               "$(bash_input '"git push origin main"')"
-check 0 'git fetch ARMED'              "$(bash_input '"git fetch origin"')"
-check 0 'git diff ARMED'               "$(bash_input '"git diff origin/main"')"
-check 0 'gh auth status ARMED'         "$(bash_input '"gh auth status"')"
+# The `.lock` file is only a "review run in progress" marker for context-watch
+# and peer-dispatch. It used to block these; it must not any more, session-named
+# or bare.
+echo "=== run marker present: git still passes, gh gets the same stop ==="
+touch "$SANDBOX/.git/code-critic-S1.lock" "$SANDBOX/.git/code-critic.lock"
+check 0 'git commit, run marker'       "$(bash_input '"git commit -m wip"')"
+check 0 'git push, run marker'         "$(bash_input '"git push origin main"')"
+check 0 'git worktree add, run marker' "$(bash_input '"git worktree add /tmp/x"')"
+check 0 'git worktree remove, run marker' "$(bash_input '"git worktree remove /tmp/x"')"
+check 0 'git pull, run marker'         "$(bash_input '"git pull"')"
+check 0 'git fetch, run marker'        "$(bash_input '"git fetch origin"')"
+check 0 'gh auth status, run marker'   "$(bash_input '"gh auth status"')"
 # No earlier case ran a covered call in S1, so its one-shot is still unspent.
-expect stopped 'gh pr create ARMED'          "$(bash_input '"gh pr create"')"
-echo "=== armed: the MAIN agent is not merge-gated (a merge the user asks for is the main agent's to run) ==="
-check 0 'main agent gh pr merge ARMED'  "$(bash_input '"gh pr merge 5 --squash"')"
-check 0 'main agent MCP merge ARMED'    "$(mcp_input mcp__github__merge_pull_request S1)"
-check 0 'non-plugin subagent merge ARMED' "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr merge 5\"},\"agent_id\":\"m1\",\"agent_type\":\"general-purpose\",\"cwd\":\"$SANDBOX\",\"session_id\":\"S1\"}"
-rm -f "$SANDBOX/.git/code-critic-S1.lock"
-expect stopped 'gh pr merge UNARMED keeps the one-time stop' "$(bash_input '"gh pr merge 5"' gM1)"
+expect stopped 'gh pr create, run marker'    "$(bash_input '"gh pr create"')"
+echo "=== the MAIN agent is not merge-gated (a merge the user asks for is the main agent's to run) ==="
+check 0 'main agent gh pr merge'  "$(bash_input '"gh pr merge 5 --squash"')"
+check 0 'main agent MCP merge'    "$(mcp_input mcp__github__merge_pull_request S1)"
+check 0 'non-plugin subagent merge' "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr merge 5\"},\"agent_id\":\"m1\",\"agent_type\":\"general-purpose\",\"cwd\":\"$SANDBOX\",\"session_id\":\"S1\"}"
+rm -f "$SANDBOX/.git/code-critic-S1.lock" "$SANDBOX/.git/code-critic.lock"
+expect stopped 'gh pr merge keeps the one-time stop' "$(bash_input '"gh pr merge 5"' gM1)"
 
 echo "=== assessing gate ==="
 touch "$SANDBOX/.git/code-critic-S1.assessing"
@@ -260,17 +265,13 @@ issue_grant not "gh issue create -R o/r -t x -b =cat"
 issue_grant granted "gh issue create -R o/r -t x -b 'a=b'"
 issue_grant not "$(printf 'gh issue create -R o/r -t x -F -b y')"
 
-# The armed-window Bash rules must NOT reach the workers: critic-worker runs
-# `git worktree` / `git commit` during exactly that window, and if the outbound-git
-# tier caught it the worker would strand mid-review and present as a worktree bug,
-# nowhere near this file. The subagent branch exits before those tiers; these cases
-# keep that ordering from being refactored away.
-echo "=== workers must survive the armed-window Bash rules ==="
-# ARM FIRST — these cases are meaningless unarmed, and an unarmed pass would look
-# identical to a real one.
-touch "$SANDBOX/.git/code-critic-S1.lock"
+# The main-agent rules (the assessing gate) must NOT reach the workers:
+# critic-worker runs `git commit` while the review is assessing. The subagent
+# branch exits before that gate; these cases keep the ordering from being
+# refactored away.
+echo "=== workers and reviewers during the assessing window ==="
 touch "$SANDBOX/.git/code-critic-S1.assessing"
-check 0 'critic-worker git commit ARMED'  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -m x\"},\"agent_id\":\"a4\",\"agent_type\":\"critic-worker\",\"cwd\":\"$SANDBOX\",\"session_id\":\"S1\"}"
+check 0 'critic-worker git commit ASSESSING'  "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -m x\"},\"agent_id\":\"a4\",\"agent_type\":\"critic-worker\",\"cwd\":\"$SANDBOX\",\"session_id\":\"S1\"}"
 check 0 'reviewer git diff ASSESSING'     "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git diff\"},\"agent_id\":\"a5\",\"agent_type\":\"code-reviewer-general\",\"cwd\":\"$SANDBOX\",\"session_id\":\"S1\"}"
 # A CODE REVIEW MUST NOT ALTER CODE. The hook's half of that is refusing to GRANT a
 # mutating command — the platform then auto-denies the ungranted call. Asserted as
@@ -288,7 +289,7 @@ check_grant not-granted 'reviewer never granted GitHub MCP'   "{\"tool_name\":\"
 # safe one (a wrapper is exactly where a test run would hide), and the nudge is
 # one-time, so re-running it or dropping the wrapper both work.
 check 2 'wrapped read blocked ASSESSING (by design)' "$(bash_input '"bash -c \"git diff\""')"
-rm -f "$SANDBOX/.git/code-critic-S1.lock" "$SANDBOX/.git/code-critic-S1.assessing"
+rm -f "$SANDBOX/.git/code-critic-S1.assessing"
 
 # ---------------------------------------------------------------------------
 # ONCE-PER-SESSION STOP: session semantics. One one-shot per session, shared by gh
@@ -313,25 +314,17 @@ SAVED_TMPDIR="$TMPDIR"; export TMPDIR="$SANDBOX/afile/x"
 expect silent  'unrecordable state: silent, exit 0 (not 1)' "$(bash_input '"gh pr list"' sU)"
 export TMPDIR="$SAVED_TMPDIR"
 
-echo "=== once-per-session stop: armed reviews share the one shot ==="
+echo "=== once-per-session stop: the run marker changes nothing ==="
 touch "$SANDBOX/.git/code-critic-sE.lock"
-expect stopped 'E armed: first gh call held'        "$(bash_input '"gh pr list"' sE)"
-expect silent  'E armed: next gh call proceeds'     "$(bash_input '"gh pr view 1"' sE)"
-expect silent  'E armed: MCP proceeds'              "$(mcp_input "$TOOLKIT_MCP" sE)"
-expect blocked 'E armed: outbound git still blocked' "$(bash_input '"git push origin main"' sE)"
+expect stopped 'E marker: first gh call held'        "$(bash_input '"gh pr list"' sE)"
+expect silent  'E marker: next gh call proceeds'     "$(bash_input '"gh pr view 1"' sE)"
+expect silent  'E marker: MCP proceeds'              "$(mcp_input "$TOOLKIT_MCP" sE)"
+expect silent  'E marker: git push is not blocked'   "$(bash_input '"git push origin main"' sE)"
 rm -f "$SANDBOX/.git/code-critic-sE.lock"
-expect silent  'E unarmed: the armed stop spent the one shot' "$(bash_input '"gh pr list"' sE)"
-expect stopped 'K unarmed: first gh call held'      "$(bash_input '"gh pr list"' sK)"
-touch "$SANDBOX/.git/code-critic-sK.lock"
-expect silent  'K armed: unarmed stop spent the one shot' "$(bash_input '"gh pr create"' sK)"
-rm -f "$SANDBOX/.git/code-critic-sK.lock"
-touch "$SANDBOX/.git/code-critic-sL.lock"
-expect blocked 'L armed: gh + outbound git -> git gate wins' "$(bash_input '"gh pr create && git push"' sL)"
-expect stopped 'L armed: the git block did not spend the one shot' "$(bash_input '"gh pr list"' sL)"
-rm -f "$SANDBOX/.git/code-critic-sL.lock"
+expect silent  'E no marker: the one shot stays spent' "$(bash_input '"gh pr list"' sE)"
 touch "$SANDBOX/.git/code-critic.lock"
-expect stopped 'legacy lock: gh held once'          "$(bash_input '"gh pr list"' sLeg)"
-expect blocked 'legacy lock: outbound git blocked'  "$(bash_input '"git commit -m x"' sLeg)"
+expect stopped 'bare marker: gh held once'          "$(bash_input '"gh pr list"' sLeg)"
+expect silent  'bare marker: git commit is not blocked' "$(bash_input '"git commit -m x"' sLeg)"
 rm -f "$SANDBOX/.git/code-critic.lock"
 
 echo "=== once-per-session stop: other gates and subagents do not spend it ==="
@@ -549,10 +542,10 @@ is_block() { [ "$MOD_RC" = 0 ] && node -e 'const o=JSON.parse(process.argv[1]); 
 is_grant() { [ "$MOD_RC" = 0 ] && node -e 'const o=JSON.parse(process.argv[1]); process.exit(Object.keys(o).join()==="allow"&&o.allow.includes(process.argv[2])?0:1)' "$MOD_OUT" "$1"; }
 touch "$SANDBOX/.git/code-critic-mO1.lock"
 mod_run "$(bash_input '"git push origin x"' mO1)"
-mod_check 'armed: outbound git is denied by the mod' "is_block 'remote-mutating git'"
-check 2 'armed: the hook entry still blocks outbound git' "$(bash_input '"git push origin x"' mO1)"
+mod_check 'run marker: git push is quiet in the mod' is_quiet
+check 0 'run marker: the hook entry passes git push' "$(bash_input '"git push origin x"' mO1)"
 mod_run "$(bash_input '"gh pr list"' mO1)"
-mod_check 'armed: the one-shot was not spent by the outbound-git call' "is_nudge 'github-worker'"
+mod_check 'run marker: the first gh call still gets the one-time nudge' "is_nudge 'github-worker'"
 rm -f "$SANDBOX/.git/code-critic-mO1.lock"
 
 echo "=== mod mode: destruction gate and subagent grants ==="
@@ -585,7 +578,7 @@ mod_run '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"},"agent_id"
 mod_check 'non-plugin subagent merge, unarmed: quiet' is_quiet
 touch "$SANDBOX/.git/code-critic-mM2.lock"
 mod_run "$(bash_input '"gh pr merge 5 --squash"' mM2)"
-mod_check 'armed: main agent merge gets the ordinary one-time nudge, not a deny' "is_nudge 'github-worker'"
+mod_check 'run marker: main agent merge gets the ordinary one-time nudge, not a deny' "is_nudge 'github-worker'"
 rm -f "$SANDBOX/.git/code-critic-mM2.lock"
 
 # ---------------------------------------------------------------------------
@@ -607,48 +600,41 @@ LANE="$WT/lane"
 lane_input() { printf '{"tool_name":"Bash","tool_input":{"command":%s},"cwd":"%s","session_id":"%s"}' "$1" "$LANE" "$2"; }
 lane_agent() { printf '{"tool_name":"Bash","tool_input":{"command":%s},"agent_id":"w1","agent_type":"critic-worker","cwd":"%s","session_id":"%s"}' "$1" "$LANE" "$2"; }
 
-echo "=== markers armed from a linked worktree are the ones the guard reads ==="
-check 0 'lane: unarmed git push passes' "$(lane_input '"git push"' W1)"
-# Armed exactly as commands/code-critic.md step 0.1 does it, from inside the lane.
+echo "=== markers touched from a linked worktree are the ones the guard reads ==="
+check 0 'lane: a test run passes before the review starts' "$(lane_input '"npm test"' W1)"
+# Touched exactly as commands/code-critic.md step 0.1 does it, from inside the lane.
 ( cd "$LANE" && touch "$(git rev-parse --git-common-dir)/code-critic-W1.lock" \
     "$(git rev-parse --git-common-dir)/code-critic-W1.assessing" )
-[ -f "$REPO/.git/code-critic-W1.lock" ] \
-  && { pass=$((pass+1)); printf 'ok    (path) the arming command lands in the main repo git dir\n'; } \
-  || { fail=$((fail+1)); printf 'FAIL  arming command did not write to the main repo git dir\n'; }
-check 2 'lane: armed git push is blocked'            "$(lane_input '"git push"' W1)"
+[ -f "$REPO/.git/code-critic-W1.assessing" ] \
+  && { pass=$((pass+1)); printf 'ok    (path) the step 0.1 command lands in the main repo git dir\n'; } \
+  || { fail=$((fail+1)); printf 'FAIL  step 0.1 command did not write to the main repo git dir\n'; }
 check 2 'lane: assessing gate nudges a test run'     "$(lane_input '"npm test"' W1)"
-check 0 'lane: another session is not armed'         "$(lane_input '"git push"' W9)"
-check 2 'main repo cwd sees the same lock'           "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push"},"cwd":"%s","session_id":"W1"}' "$REPO")"
+check 0 'lane: git push passes during a review'      "$(lane_input '"git push"' W1)"
+check 0 'lane: another session is not assessing'     "$(lane_input '"npm test"' W9)"
+check 2 'main repo cwd sees the same marker'         "$(printf '{"tool_name":"Bash","tool_input":{"command":"pytest"},"cwd":"%s","session_id":"W1"}' "$REPO")"
 # The marker commands the command file tells the orchestrator to run must pass
-# the gates they manage, armed and assessing.
-check 0 'lane, armed: the touch arming line'   "$(lane_input '"touch \"$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.lock\""' W1)"
-check 0 'lane, armed: the stale-marker sweep'  "$(lane_input '"find \"$(git rev-parse --git-common-dir)\" -maxdepth 1 \\( -name '"'code-critic*.lock'"' -o -name '"'code-critic*.assessing'"' \\) -mmin +480 -delete"' W1)"
-check 0 'lane, armed: rm -f the .assessing marker' "$(lane_input '"rm -f \"$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing\""' W1)"
-check 0 'lane, armed: rm -f the lock'          "$(lane_input '"rm -f \"$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID}.lock\""' W1)"
+# the assessing gate.
+check 0 'lane, assessing: the touch line'          "$(lane_input '"touch \"$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.lock\""' W1)"
+check 0 'lane, assessing: the stale-marker sweep'  "$(lane_input '"find \"$(git rev-parse --git-common-dir)\" -maxdepth 1 \\( -name '"'code-critic*.lock'"' -o -name '"'code-critic*.assessing'"' \\) -mmin +480 -delete"' W1)"
+check 0 'lane, assessing: rm -f the .assessing marker' "$(lane_input '"rm -f \"$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing\""' W1)"
+check 0 'lane, assessing: rm -f the run marker'    "$(lane_input '"rm -f \"$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID}.lock\""' W1)"
 rm -f "$REPO/.git/code-critic-W1.lock" "$REPO/.git/code-critic-W1.assessing"
 
-echo "=== a worker may remove a clean, pushed tree its own session created ==="
-SLEDGER="$REPO/.git/code-critic-session-worktrees"
-for t in rev1 rev2 rev3 rev5; do
-  check 0 "main agent: worktree add $t (recorded)" "$(lane_input "\"git worktree add --detach $WT/$t origin/trunk\"" W3)"
-  mktree "$t"
-done
-check 0 'main agent: worktree add with a RELATIVE path' "$(lane_input '"git worktree add --detach ../rev4 origin/trunk"' W3)"
-mktree rev4
-grep -q "^W3	$WT/rev1\$" "$SLEDGER" 2>/dev/null && grep -q "^W3	$WT/rev4\$" "$SLEDGER" 2>/dev/null \
-  && { pass=$((pass+1)); printf 'ok    (ledger) main-agent adds recorded in the common git dir, relative path resolved\n'; } \
-  || { fail=$((fail+1)); printf 'FAIL  main-agent adds not recorded\n      -> %s\n' "$(cat "$SLEDGER" 2>&1 | head -3)"; }
-touch "$WT/rev2/scratch.txt"
-tgit -C "$WT/rev3" commit -q --allow-empty -m 'unpushed'
-check 0 'worker, same session: clean pushed tree'            "$(lane_agent "\"git worktree remove $WT/rev1\"" W3)"
-check 0 'worker, same session: tree added by relative path'  "$(lane_agent "\"git worktree remove $WT/rev4\"" W3)"
-check 2 'worker, same session: --force is still denied'      "$(lane_agent "\"git worktree remove --force $WT/rev1\"" W3)"
-check 2 'worker, OTHER session: denied'                      "$(lane_agent "\"git worktree remove $WT/rev1\"" W4)"
-check 2 'worker, same session: tree with an untracked file'  "$(lane_agent "\"git worktree remove $WT/rev2\"" W3)"
-check 2 'worker, same session: detached HEAD with an unpushed commit' "$(lane_agent "\"git worktree remove $WT/rev3\"" W3)"
-check 2 'worker, same session: a tree nobody recorded'       "$(lane_agent "\"git worktree remove $LANE\"" W3)"
-git -C "$REPO" worktree remove "$WT/rev5"
-check 2 'worker, same session: recorded path that no longer exists' "$(lane_agent "\"git worktree remove $WT/rev5\"" W3)"
+echo "=== from a lane, a worker removes only a tree a worker recorded ==="
+check 0 'main agent: worktree add rev1' "$(lane_input "\"git worktree add --detach $WT/rev1 origin/trunk\"" W3)"
+mktree rev1
+[ ! -e "$REPO/.git/code-critic-session-worktrees" ] && ! grep -q "$WT/rev1" "$REPO/.git/code-critic-worktrees" 2>/dev/null \
+  && { pass=$((pass+1)); printf 'ok    (ledger) a main-agent add is recorded nowhere\n'; } \
+  || { fail=$((fail+1)); printf 'FAIL  a main-agent add was recorded\n'; }
+check 2 'worker: a clean, pushed tree the MAIN agent made is not its to remove' "$(lane_agent "\"git worktree remove $WT/rev1\"" W3)"
+check 0 'worker: worktree add rev2 (recorded)'      "$(lane_agent "\"git worktree add --detach $WT/rev2 origin/trunk\"" W3)"
+mktree rev2
+grep -q "	$WT/rev2\$" "$REPO/.git/code-critic-worktrees" 2>/dev/null \
+  && { pass=$((pass+1)); printf 'ok    (ledger) a worker add from a lane is recorded in the common git dir\n'; } \
+  || { fail=$((fail+1)); printf 'FAIL  worker add from a lane not recorded\n'; }
+check 0 'worker: removes the tree a worker recorded' "$(lane_agent "\"git worktree remove $WT/rev2\"" W3)"
+check 2 'worker: --force on its own tree is denied'  "$(lane_agent "\"git worktree remove --force $WT/rev2\"" W3)"
+check 2 'worker: a tree nobody recorded'             "$(lane_agent "\"git worktree remove $LANE\"" W3)"
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
