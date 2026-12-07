@@ -619,6 +619,12 @@ check 2 'lane: armed git push is blocked'            "$(lane_input '"git push"' 
 check 2 'lane: assessing gate nudges a test run'     "$(lane_input '"npm test"' W1)"
 check 0 'lane: another session is not armed'         "$(lane_input '"git push"' W9)"
 check 2 'main repo cwd sees the same lock'           "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push"},"cwd":"%s","session_id":"W1"}' "$REPO")"
+# The marker commands the command file tells the orchestrator to run must pass
+# the gates they manage, armed and assessing.
+check 0 'lane, armed: the touch arming line'   "$(lane_input '"touch \"$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.lock\""' W1)"
+check 0 'lane, armed: the stale-marker sweep'  "$(lane_input '"find \"$(git rev-parse --git-common-dir)\" -maxdepth 1 \\( -name '"'code-critic*.lock'"' -o -name '"'code-critic*.assessing'"' \\) -mmin +480 -delete"' W1)"
+check 0 'lane, armed: rm -f the .assessing marker' "$(lane_input '"rm -f \"$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing\""' W1)"
+check 0 'lane, armed: rm -f the lock'          "$(lane_input '"rm -f \"$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID}.lock\""' W1)"
 rm -f "$REPO/.git/code-critic-W1.lock" "$REPO/.git/code-critic-W1.assessing"
 
 echo "=== a worker may remove a clean, pushed tree its own session created ==="
