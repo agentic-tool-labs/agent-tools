@@ -242,7 +242,8 @@ Execute the full, authoritative procedure in this plugin's command file:
 order. That file is the single source of truth for the flow; do not improvise past it.
 
 Outline (same steps): **0** arm the session-named guard lock
-(`touch .git/code-critic-$CLAUDE_CODE_SESSION_ID.lock`) + pick mode (local vs GitHub PR) →
+(`touch "$(git rev-parse --git-common-dir)/code-critic-$CLAUDE_CODE_SESSION_ID.lock"`;
+never `$PWD/.git/…`, which is a file in a linked worktree) + pick mode (local vs GitHub PR) →
 **local:** declare the outcome (fix / report only / decide after — Tab 1 of the base
 ask) → choose base ref, level and Extras (`--deep`, `--pre-existing`, `--independent`, start fresh) → YOU fetch + generate per-file
 diffs vs `origin/<base>`, including uncommitted work → YOU build the intent brief with the

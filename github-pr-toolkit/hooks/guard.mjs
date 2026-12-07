@@ -47,7 +47,8 @@
 //     - merging a PR (`gh pr merge`, `gh api …/pulls/N/merge`, the GraphQL
 //       merge mutations, any merge / auto-merge MCP tool) — see MERGE GATE
 //     - `git worktree remove` is allowed ONLY for a path this plugin recorded
-//       creating, and NEVER with `--force`.
+//       creating — or one this session's main agent created, when that tree is
+//       clean and has nothing unpushed — and NEVER with `--force`.
 //
 //   WHY THIS TIER EXISTS — read before touching it. The two tiers above gate
 //   WHO runs a command, not WHAT it does, and the subagent branch below exits
@@ -72,7 +73,9 @@
 //   Two invariants follow, and neither is expressible as "who runs git":
 //     1. A review may destroy ONLY the worktree it created — the ledger, not a
 //        path heuristic, is what distinguishes its own scratch checkout from
-//        someone else's work sitting in the same directory.
+//        someone else's work sitting in the same directory. A tree the same
+//        session's main agent created counts only while the guard itself can see
+//        it holds no work: clean, and HEAD reachable from a remote.
 //     2. `--force` is never delegated. Needing force MEANS "there is work here
 //        I would destroy", which is the strongest available signal that a human
 //        must decide. A failed plain removal is recoverable and reports back;
@@ -84,13 +87,15 @@
 //   missing here.
 //
 // Scope — SESSION-NAMED lock files. The /code-critic command arms the guard at
-// step 0 by touching `<cwd>/.git/code-critic-<session_id>.lock` (using
+// step 0 by touching `<git-common-dir>/code-critic-<session_id>.lock` (using
 // $CLAUDE_CODE_SESSION_ID) and removes it on every exit path. The guard blocks
 // only when the lock named after the hook input's OWN `session_id` exists —
 // other sessions in the same repo are untouched, and two concurrent reviews
 // each hold their own lock without clobbering each other. A freshness guard
 // ignores a lock older than MAX_AGE_MS so a crashed run can't silently block a
-// future session that reuses the ID.
+// future session that reuses the ID. `<git-common-dir>` is what
+// `git rev-parse --git-common-dir` prints (see marker-dir.mjs): the main repo's
+// `.git` even from a linked worktree, where `<cwd>/.git` is a file.
 //
 // MOD MODE: every hard block (merge gate, destruction gate, outbound git) is
 // answered as `{"deny": text}` and every subagent grant as `{"allow": reason}`
@@ -105,7 +110,7 @@
 // the `.assessing` marker is looked up under that cwd. Whichever side runs first
 // records the command's hash in the marker, so the other passes it.
 //
-// Fallback: a bare `<cwd>/.git/code-critic.lock` (armed when the session-id env
+// Fallback: a bare `<git-common-dir>/code-critic.lock` (armed when the session-id env
 // var was unavailable) blocks ALL sessions — safe-but-blunt legacy behavior.
 //
 // What stays allowed to the main agent during its own review: read-only git
@@ -140,8 +145,10 @@
 
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { markerDir } from './marker-dir.mjs';
 
 // 8h — bounds a stale-lock footgun. DUPLICATED, deliberately, in two prompt files that
 // cannot import from here: `commands/code-critic.md` step 0.1 (`find … -mmin +480`,
@@ -238,11 +245,17 @@ const SCRIPT_FILE = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|php)$/;
 
 // WORKER-SCOPED TIER (third tier in the header). Ledger of worktree paths this
 // plugin's workers were seen creating, one `<session_id>\t<abs path>` per line in
-// `<cwd>/.git/`. A `git worktree remove` is allowed only for a path listed here.
+// the common git dir. A `git worktree remove` is allowed for a path listed here.
 // Recorded at PreToolUse, i.e. BEFORE the `add` runs: an add that then fails
 // still gets a line, which is harmless — removing a path that was never created
 // fails on its own. The reverse default is the dangerous one, so it is not used.
 const WORKTREE_LEDGER = 'code-critic-worktrees';
+// Second ledger, same format: worktrees the MAIN agent of a session was seen
+// creating (outside a review — armed, it cannot run `git worktree` at all). An
+// entry here is weaker than one above: it lets a worker remove the path only for
+// the SAME session, and only when the tree is clean with nothing unpushed (see
+// worktreeDenial). Kept in its own file so it can never satisfy the rule above.
+const SESSION_WORKTREE_LEDGER = 'code-critic-session-worktrees';
 
 // Destructive git these workers never need. `true` denies the whole subcommand;
 // a RegExp denies only when the argument string matches, so the playbook's plain
@@ -324,7 +337,7 @@ function mergeDenial(toolName, command) {
 
 function lockActive(cwd, name) {
   try {
-    const st = statSync(join(cwd || process.cwd(), '.git', name));
+    const st = statSync(join(markerDir(cwd), name));
     return Date.now() - st.mtimeMs < MAX_AGE_MS; // stale → treated as absent.
   } catch {
     return false;
@@ -381,7 +394,7 @@ if (input.agent_id) {
   // git and redirection, but `git clean -fd` and `git reset --hard` sit inside
   // its allowed heads, which is the same laundering by a different door.
   if (tool === 'Bash' && (worker || isPluginReviewer(input.agent_type))) {
-    const denial = destructiveDenial(cmd, input.cwd);
+    const denial = destructiveDenial(cmd, input.cwd, input.session_id);
     if (denial) {
       block(
         `github-pr-toolkit destruction gate: ${denial} A dispatched task does ` +
@@ -461,7 +474,7 @@ if (
   runsCode(cmd) &&
   !isPeerTransport(cmd)
 ) {
-  const markerPath = join(input.cwd || process.cwd(), '.git', assessingMarker);
+  const markerPath = join(markerDir(input.cwd), assessingMarker);
   const hash = createHash('sha1').update(cmd).digest('hex');
   let seen = '';
   try {
@@ -488,6 +501,9 @@ if (
 }
 
 if (!armed) {
+  if (tool === 'Bash' && input.session_id) {
+    recordWorktreeAdds(cmd, input.cwd, input.session_id, SESSION_WORKTREE_LEDGER);
+  }
   if (covered) stopOnce(input.session_id);
   process.exit(0);
 }
@@ -809,36 +825,47 @@ function worktreeAddPath(rest) {
   return positional[1] || null; // [0] is `add`
 }
 
-function isRecordedWorktree(cwd, target) {
+// `sid` given: the line must also carry that session id.
+function isRecordedWorktree(cwd, target, ledgerName = WORKTREE_LEDGER, sid) {
   const want = normalizeWorktreePath(target);
   if (!want.startsWith('/')) return false; // the playbook mandates an ABSOLUTE path
   try {
-    const ledger = readFileSync(
-      join(cwd || process.cwd(), '.git', WORKTREE_LEDGER),
-      'utf8'
-    );
-    return ledger
-      .split('\n')
-      .some((l) => l && normalizeWorktreePath(l.split('\t').pop()) === want);
+    const ledger = readFileSync(join(markerDir(cwd), ledgerName), 'utf8');
+    return ledger.split('\n').some((l) => {
+      if (!l) return false;
+      const cols = l.split('\t');
+      return (
+        normalizeWorktreePath(cols[cols.length - 1]) === want &&
+        (sid === undefined || cols[0] === sid)
+      );
+    });
   } catch {
     return false; // no ledger → this plugin has created nothing → remove nothing
   }
 }
 
-function recordWorktreeAdds(command, cwd, sid) {
+// Workers record into WORKTREE_LEDGER and must give an absolute path. The main
+// agent records into SESSION_WORKTREE_LEDGER, where a relative path is resolved
+// against the hook's cwd. ponytail: that is wrong after `cd x && git worktree
+// add rel` and unknowable for `"$VAR"` paths — such a tree goes unrecorded (or
+// recorded at a path that does not exist), which costs a removal denial, never
+// a wrong allow; `git -C` with a relative path is skipped outright.
+function recordWorktreeAdds(command, cwd, sid, ledgerName = WORKTREE_LEDGER) {
+  const session = ledgerName === SESSION_WORKTREE_LEDGER;
   for (const c of commands(command)) {
     if (c.head !== 'git') continue;
     const a = gitSubcommand(c.args);
     if (a[0] !== 'worktree') continue;
     const rest = a.slice(1);
     if (!rest.includes('add')) continue;
-    const path = normalizeWorktreePath(worktreeAddPath(rest));
-    if (!path.startsWith('/') || isRecordedWorktree(cwd, path)) continue;
+    let path = normalizeWorktreePath(worktreeAddPath(rest));
+    if (session && path && !path.startsWith('/') && !c.args.includes('-C')) {
+      path = resolve(cwd || process.cwd(), path);
+    }
+    if (!path.startsWith('/')) continue;
+    if (isRecordedWorktree(cwd, path, ledgerName, session ? sid : undefined)) continue;
     try {
-      appendFileSync(
-        join(cwd || process.cwd(), '.git', WORKTREE_LEDGER),
-        `${sid || 'unknown'}\t${path}\n`
-      );
+      appendFileSync(join(markerDir(cwd), ledgerName), `${sid || 'unknown'}\t${path}\n`);
     } catch {
       // Best effort. A ledger write that fails costs a later CLEANUP denial (the
       // worktree leaks and the user is told) — never a blocked `add`.
@@ -846,8 +873,30 @@ function recordWorktreeAdds(command, cwd, sid) {
   }
 }
 
+// Why removing `target` could lose work, or null when it cannot: uncommitted or
+// untracked files, or a HEAD commit no remote ref reaches (`--not --remotes`
+// rather than `@{u}..`, which errors on the detached HEAD a review tree has).
+// Any git failure counts as "could lose work".
+function worktreeHoldsWork(target) {
+  const git = (...args) =>
+    execFileSync('git', ['-C', target, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10000,
+    }).trim();
+  try {
+    if (git('status', '--porcelain')) return 'it has uncommitted or untracked files';
+    if (git('rev-list', '-n', '1', 'HEAD', '--not', '--remotes')) {
+      return 'its HEAD has commits that are on no remote';
+    }
+    return null;
+  } catch {
+    return 'its state could not be read';
+  }
+}
+
 // `git worktree …` for this plugin's own agents. Returns a denial sentence or null.
-function worktreeDenial(rest, cwd) {
+function worktreeDenial(rest, cwd, sid) {
   const positional = rest.filter((t) => !t.startsWith('-'));
   const op = positional[0];
   if (op === 'add' || op === 'list' || op === 'lock' || op === 'unlock') {
@@ -865,18 +914,23 @@ function worktreeDenial(rest, cwd) {
   }
   const target = positional[1];
   if (!target) return '`git worktree remove` with no explicit path.';
-  if (!isRecordedWorktree(cwd, target)) {
-    return (
-      `\`${target}\` is not a worktree this plugin recorded creating, so removing ` +
-      'it is not this review\'s call — it may be unrelated work (a leftover from a ' +
-      'crashed run is still someone\'s branch, possibly with unpushed commits).'
-    );
+  if (isRecordedWorktree(cwd, target)) return null;
+  // A tree this session's own main agent created: removable when nothing in it
+  // can be lost.
+  if (sid && isRecordedWorktree(cwd, target, SESSION_WORKTREE_LEDGER, sid)) {
+    const work = worktreeHoldsWork(normalizeWorktreePath(target));
+    if (!work) return null;
+    return `\`${target}\` was created by this session, but ${work}, so removing it is the user's call.`;
   }
-  return null;
+  return (
+    `\`${target}\` is not a worktree this plugin or this session recorded creating, so removing ` +
+    'it is not this review\'s call — it may be unrelated work (a leftover from a ' +
+    'crashed run is still someone\'s branch, possibly with unpushed commits).'
+  );
 }
 
 // The worker-scoped tier's single decision. Returns a denial sentence or null.
-function destructiveDenial(command, cwd) {
+function destructiveDenial(command, cwd, sid) {
   for (const c of commands(command)) {
     const argstr = c.args.join(' ');
 
@@ -884,7 +938,7 @@ function destructiveDenial(command, cwd) {
       const a = gitSubcommand(c.args);
       if (!a.length) continue;
       if (a[0] === 'worktree') {
-        const denial = worktreeDenial(a.slice(1), cwd);
+        const denial = worktreeDenial(a.slice(1), cwd, sid);
         if (denial) return denial;
         continue;
       }

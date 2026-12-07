@@ -550,13 +550,14 @@ you through the fix and probes again.
 
 - **`/code-critic` blocks `git commit` or `push`, or blocks Bash in general,
   when no review is running.** This one is the stuck-marker symptom: a run
-  crashed and left a marker in `.git`. The guard ignores markers older than 8
+  crashed and left a marker in the repo's git dir (the main repo's `.git`, also when
+  the review ran in a linked worktree). The guard ignores markers older than 8
   hours, so it clears up on its own. But a bare `.git/code-critic.lock` (armed
   when the session id wasn't available) blocks every session in the repo until
   then. Step 0 of `/github-pr-toolkit:doctor` lists the markers and offers to
   clear them. `/code-critic`'s own cleanup only runs the next time you start a
   review in that repo. To clear them by hand:
-  `rm -f .git/code-critic*.lock .git/code-critic*.assessing .git/code-critic*.ctxmark`.
+  `d="$(git rev-parse --git-common-dir)"; rm -f "$d"/code-critic*.lock "$d"/code-critic*.assessing "$d"/code-critic*.ctxmark`.
 
 - **`No such tool available: mcp__plugin_github-pr-toolkit_github__*`.** The
   plugin's server never connected. The most common cause is an empty

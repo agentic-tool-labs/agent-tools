@@ -145,7 +145,8 @@ the MCP path is broken.
 
 **Armed only** — remote-mutating git (`push`/`commit`/`pull`/`worktree`) is blocked for
 the duration of a review and **scoped to the initiating session**: the self-healing lock
-file is *named* after that session (`.git/code-critic-<session_id>.lock`), so other
+file is *named* after that session (`code-critic-<session_id>.lock` in the repo's common
+git dir, so it works from a linked worktree too), so other
 Claude Code sessions in the same repo are never blocked, and two concurrent reviews each
 hold their own lock. This tier stays lock-scoped on purpose — it's plain git against
 whatever remote the repo has, not GitHub API access, and blocking it always would stop
@@ -168,6 +169,8 @@ the consequence. So `critic-worker`, `github-worker`, and every
 `branch -D`, force-push, `commit --amend`, `rebase`, `worktree prune`) plus recursive `rm`
 — and `git worktree remove` is allowed **only** for a path the guard recorded this plugin
 creating (a ledger at `.git/code-critic-worktrees`, written when it sees `worktree add`),
+or for a tree the same session's main agent created, when that tree is clean and its HEAD
+is on a remote (so a lane can have its own review trees removed without asking you) —
 **never** with `--force`. Two invariants that "who runs git" cannot express: a review may
 destroy only the worktree it created, and needing `--force` means there is work here worth
 asking a human about, so force is never delegated. The worker playbooks (fetch, worktree

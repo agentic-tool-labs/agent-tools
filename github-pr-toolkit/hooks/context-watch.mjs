@@ -21,6 +21,7 @@
 
 import { existsSync, readFileSync, statSync, openSync, readSync, closeSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { markerDir } from "./marker-dir.mjs";
 
 const DEFAULT_THRESHOLD_TOKENS = 200_000;
 const BYTES_PER_TOKEN = 4;
@@ -72,7 +73,7 @@ const main = async () => {
   const transcript = payload?.transcript_path;
   if (!cwd || !transcript || !existsSync(transcript)) return;
 
-  const gitDir = join(cwd, ".git");
+  const gitDir = markerDir(cwd);
   const lock = sid ? join(gitDir, `code-critic-${sid}.lock`) : null;
   const bare = join(gitDir, "code-critic.lock");
   const assessing = sid ? join(gitDir, `code-critic-${sid}.assessing`) : null;

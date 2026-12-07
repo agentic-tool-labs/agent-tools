@@ -109,15 +109,15 @@ Optional argument (a PR number/URL, or `--branch <ref>` / `--against <ref>`): `$
 **0.1 Arm the review lock (self-healing, session-named).** The lock file is NAMED after
 this session, so the guard constrains only this session and concurrent reviews in the same
 repo each hold their own lock:
-`touch "$PWD/.git/code-critic-${CLAUDE_CODE_SESSION_ID:-}.lock"`
+`touch "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.lock"`
 — but if `$CLAUDE_CODE_SESSION_ID` is empty/unset, arm the bare fallback instead
-(`touch "$PWD/.git/code-critic.lock"`, which blocks all sessions).
+(`touch "$(git rev-parse --git-common-dir)/code-critic.lock"`, which blocks all sessions).
 **Also arm the assessment marker** in the same breath —
-`touch "$PWD/.git/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"` (bare
+`touch "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"` (bare
 `code-critic.assessing` under the fallback). This one turns on the STATIC-review gate
 (no test-running / code-execution / diagnosis Bash) and you REMOVE it the moment the user
 has chosen how to proceed (L6/G6) — see those steps. While arming, also
-clean up stale markers from crashed runs (`find "$PWD/.git" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -mmin +480 -delete`
+clean up stale markers from crashed runs (`find "$(git rev-parse --git-common-dir)" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -mmin +480 -delete`
 — 480 min = 8h, matching `MAX_AGE_MS` in `hooks/guard.mjs` and doctor step 0; keep all
 three in step. This only fires when a review is armed IN this repo, so `/doctor` step 0
 is the way to clear markers in a repo you're not about to review)
@@ -136,15 +136,17 @@ version- and session-dependent, and a permission dialog shows the command, not t
 commits. If the user says remove it, that is a dispatch of
 its own, plain (unforced) removal only, and a failure comes back to them rather than
 escalating to force. A leftover worktree costs disk; a removed one can cost work.
-**Run the arming command yourself from the repo root** so `$PWD/.git` matches the path the
-guard checks. On EVERY exit path (success, abort, or error) you MUST remove the lock YOU
+**Run the arming command yourself, from the checkout you are reviewing in.** The markers
+live in the repo's common git dir (`git rev-parse --git-common-dir`), which is where the
+guard looks: in a linked worktree `.git` is a file, so `$PWD/.git/…` fails there with
+"Not a directory" and arms nothing. On EVERY exit path (success, abort, or error) you MUST remove the lock YOU
 armed (the session-named one — or the bare `code-critic.lock` only if you armed the
 fallback; another session may own it): e.g.
-`rm -f "$PWD/.git/code-critic-${CLAUDE_CODE_SESSION_ID}.lock"` — tell the user if you
+`rm -f "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID}.lock"` — tell the user if you
 couldn't. Clear the assessment marker too on every exit path if it's still present
-(`rm -f "$PWD/.git/code-critic-${CLAUDE_CODE_SESSION_ID}.assessing"`), and the bare
+(`rm -f "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID}.assessing"`), and the bare
 variants only if you armed the fallback. Remove the checkpoint marker on the same paths
-(`rm -f "$PWD/.git/code-critic-${CLAUDE_CODE_SESSION_ID}.ctxmark"`) — it is written by
+(`rm -f "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID}.ctxmark"`) — it is written by
 L7.1's hook, blocks nothing, and left behind would only suppress the first checkpoint
 offer of the next run in this repo.
 
@@ -1752,7 +1754,7 @@ threshold of "Low and above" means all findings and no nits; only an explicit "i
 the nits" pulls them back in.
 
 Once the user has chosen, the assessment phase is over — **remove the assessment marker**
-(`rm -f "$PWD/.git/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"`; bare variant under
+(`rm -f "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"`; bare variant under
 the fallback) so that any tests you now run as part of an approved fix are no longer gated.
 The session lock stays until final exit.
 
@@ -2099,7 +2101,7 @@ decides — but they change the default in G6.
 
 ## G6 — Act on each issue, issue-by-issue
 The findings are now presented and deduped — the assessment phase is over, so **remove the
-assessment marker** (`rm -f "$PWD/.git/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"`;
+assessment marker** (`rm -f "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"`;
 bare variant under the fallback) before entering the loop. The session lock stays until
 final exit.
 Loop over the list one at a time (Nits excepted — they were batched in L5). For each,

@@ -7,12 +7,13 @@ argument-hint: "[PR number to probe with — optional]"
 
 Do this FIRST: it costs nothing, needs no network, and a wedged marker is exactly the
 kind of thing people run a doctor to find. `/code-critic` arms marker files in
-`.git/` and removes them on exit; a crashed or killed run leaves them behind.
+the repo's common git dir (`.git/`, or the main repo's `.git/` when you are in a linked
+worktree) and removes them on exit; a crashed or killed run leaves them behind.
 
-**0.1 Inventory.** From the repo root:
+**0.1 Inventory.** From anywhere in the checkout:
 ```
-find "$PWD/.git" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -print
-find "$PWD/.git" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -mmin +480 -print
+find "$(git rev-parse --git-common-dir)" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -print
+find "$(git rev-parse --git-common-dir)" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -mmin +480 -print
 ```
 The second list is the subset older than 8h. Nothing found → say so in one line and go
 to the MCP probes.
@@ -32,8 +33,10 @@ to the MCP probes.
   offer of the next run in this repo, so report it as litter, never as a blocker.
 - **Older than 8h** — the guard already ignores these (`MAX_AGE_MS` in
   `hooks/guard.mjs`), so they are litter, not blockers. Safe to remove.
-- **`code-critic-worktrees`** — **not a marker, and not litter. Never delete it, and never
-  report it as clearable.** It is the guard's ledger of worktrees this plugin created; the
+- **`code-critic-worktrees`** and **`code-critic-session-worktrees`** — **not markers, and
+  not litter. Never delete them, and never report them as clearable.** The second lists
+  worktrees a session's main agent created (a worker may remove one only for that same
+  session, and only when the tree is clean with nothing unpushed). The first is the guard's ledger of worktrees this plugin created; the
   worker-scoped tier permits `git worktree remove` only for a path listed in it, so
   deleting it does not unblock anything — it denies legitimate CLEANUP and leaks review
   worktrees instead. It deliberately falls outside the `find` patterns above; if a future

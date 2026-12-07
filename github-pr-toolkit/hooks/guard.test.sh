@@ -16,7 +16,7 @@
 # is total and invisible. Add a case for every rule you add.
 #
 # Each case: expected exit code, description, JSON input. 0 = allowed, 2 = blocked.
-GUARD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/guard.mjs"
+GUARD="${GUARD:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/guard.mjs}"
 SANDBOX="$(mktemp -d)"
 trap 'rm -rf "$SANDBOX"' EXIT
 mkdir -p "$SANDBOX/.git"
@@ -587,6 +587,62 @@ touch "$SANDBOX/.git/code-critic-mM2.lock"
 mod_run "$(bash_input '"gh pr merge 5 --squash"' mM2)"
 mod_check 'armed: main agent merge gets the ordinary one-time nudge, not a deny' "is_nudge 'github-worker'"
 rm -f "$SANDBOX/.git/code-critic-mM2.lock"
+
+# ---------------------------------------------------------------------------
+# LINKED WORKTREES. Everything above runs in a sandbox whose `.git` is a plain
+# directory, so it only ever exercises the fallback path. A real review lane runs
+# in a linked worktree, where `.git` is a FILE and the markers live in the main
+# repo's git dir. These cases use a real repo, a real remote and real trees.
+REPO="$SANDBOX/repo"; ORIGIN="$SANDBOX/origin.git"; WT="$SANDBOX/wt"
+tgit() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+git init -q --bare "$ORIGIN"
+git init -q "$REPO"
+tgit -C "$REPO" commit -q --allow-empty -m init
+git -C "$REPO" remote add origin "$ORIGIN"
+git -C "$REPO" push -q origin HEAD:refs/heads/trunk 2>/dev/null
+git -C "$REPO" fetch -q origin
+mktree() { git -C "$REPO" worktree add -q --detach "$WT/$1" origin/trunk 2>/dev/null; }
+mktree lane
+LANE="$WT/lane"
+lane_input() { printf '{"tool_name":"Bash","tool_input":{"command":%s},"cwd":"%s","session_id":"%s"}' "$1" "$LANE" "$2"; }
+lane_agent() { printf '{"tool_name":"Bash","tool_input":{"command":%s},"agent_id":"w1","agent_type":"critic-worker","cwd":"%s","session_id":"%s"}' "$1" "$LANE" "$2"; }
+
+echo "=== markers armed from a linked worktree are the ones the guard reads ==="
+check 0 'lane: unarmed git push passes' "$(lane_input '"git push"' W1)"
+# Armed exactly as commands/code-critic.md step 0.1 does it, from inside the lane.
+( cd "$LANE" && touch "$(git rev-parse --git-common-dir)/code-critic-W1.lock" \
+    "$(git rev-parse --git-common-dir)/code-critic-W1.assessing" )
+[ -f "$REPO/.git/code-critic-W1.lock" ] \
+  && { pass=$((pass+1)); printf 'ok    (path) the arming command lands in the main repo git dir\n'; } \
+  || { fail=$((fail+1)); printf 'FAIL  arming command did not write to the main repo git dir\n'; }
+check 2 'lane: armed git push is blocked'            "$(lane_input '"git push"' W1)"
+check 2 'lane: assessing gate nudges a test run'     "$(lane_input '"npm test"' W1)"
+check 0 'lane: another session is not armed'         "$(lane_input '"git push"' W9)"
+check 2 'main repo cwd sees the same lock'           "$(printf '{"tool_name":"Bash","tool_input":{"command":"git push"},"cwd":"%s","session_id":"W1"}' "$REPO")"
+rm -f "$REPO/.git/code-critic-W1.lock" "$REPO/.git/code-critic-W1.assessing"
+
+echo "=== a worker may remove a clean, pushed tree its own session created ==="
+SLEDGER="$REPO/.git/code-critic-session-worktrees"
+for t in rev1 rev2 rev3 rev5; do
+  check 0 "main agent: worktree add $t (recorded)" "$(lane_input "\"git worktree add --detach $WT/$t origin/trunk\"" W3)"
+  mktree "$t"
+done
+check 0 'main agent: worktree add with a RELATIVE path' "$(lane_input '"git worktree add --detach ../rev4 origin/trunk"' W3)"
+mktree rev4
+grep -q "^W3	$WT/rev1\$" "$SLEDGER" 2>/dev/null && grep -q "^W3	$WT/rev4\$" "$SLEDGER" 2>/dev/null \
+  && { pass=$((pass+1)); printf 'ok    (ledger) main-agent adds recorded in the common git dir, relative path resolved\n'; } \
+  || { fail=$((fail+1)); printf 'FAIL  main-agent adds not recorded\n      -> %s\n' "$(cat "$SLEDGER" 2>&1 | head -3)"; }
+touch "$WT/rev2/scratch.txt"
+tgit -C "$WT/rev3" commit -q --allow-empty -m 'unpushed'
+check 0 'worker, same session: clean pushed tree'            "$(lane_agent "\"git worktree remove $WT/rev1\"" W3)"
+check 0 'worker, same session: tree added by relative path'  "$(lane_agent "\"git worktree remove $WT/rev4\"" W3)"
+check 2 'worker, same session: --force is still denied'      "$(lane_agent "\"git worktree remove --force $WT/rev1\"" W3)"
+check 2 'worker, OTHER session: denied'                      "$(lane_agent "\"git worktree remove $WT/rev1\"" W4)"
+check 2 'worker, same session: tree with an untracked file'  "$(lane_agent "\"git worktree remove $WT/rev2\"" W3)"
+check 2 'worker, same session: detached HEAD with an unpushed commit' "$(lane_agent "\"git worktree remove $WT/rev3\"" W3)"
+check 2 'worker, same session: a tree nobody recorded'       "$(lane_agent "\"git worktree remove $LANE\"" W3)"
+git -C "$REPO" worktree remove "$WT/rev5"
+check 2 'worker, same session: recorded path that no longer exists' "$(lane_agent "\"git worktree remove $WT/rev5\"" W3)"
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
