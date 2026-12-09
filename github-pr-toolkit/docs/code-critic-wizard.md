@@ -37,6 +37,10 @@ only where this doc says so.
   │
   ├─ (no ask) summary repeated in ASK B Q1's text and atop the plan · ledger loaded · peer discovery (peer-dispatch §1–§2)
   │
+  ├─ ASK M  "Review mode"                            (L3, its own call, every run)
+  │    Q1 Mode        Default* │ Dual review │ Dual + consensus │ Same as last time [only if a saved setup exists]
+  │    Q2 Rounds      1* │ 2 │ 3   (consensus only; asked in the same call)
+  │
   ├─ ASK B  "What to review, and by whom"           (L3; split in two calls when customs exist)
   │    Q1 Categories  (multi) general │ security │ design │ adherence
   │    Q2 More areas  (multi) performance │ tests │ UI/UX │ deployment
@@ -45,10 +49,17 @@ only where this doc says so.
   │    Q4 Model (subagents)  Default (session) │ Opus │ Sonnet │ Fable
   │       question text names the peers' own models: "peers keep their own — rev-1: opus"
   │
+  ├─ ASK R  dual only — Q3/Q4 above are reviewer A; this call is the rest (4 questions)
+  │    A effort │ B who (Subagents │ Peer agent │ Another harness) │ B model │ B effort
+  │
   ├─ ASK C  path follow-up — only the path chosen in Q3 (≤ 4 questions, one call)
   │    Subagents ──► C-S
   │    Peer agents ─► C-P
   │    Main / Advisor ─► no ASK C (adherence-basis, if needed, is asked alone)
+  │
+  ├─ ASK H  dual only, per non-Claude slot — how it is invoked
+  │    Herdr pane agent │ Herdr core terminal (hc) │ Headless CLI (codex exec -s read-only …) │ Other
+  │    → the exact command is shown in ASK P and approved there
   │
   ├─ ASK P  the plan (L4.0), every path — ⚠ token line (deep · sharding · >12 agents) · agents per phase + worst case · models · what to expect
   │    Run this plan* │ Sharding (off* │ ~400 │ ~200 lines) │ Trim something else │ Cancel       → written to <git-common-dir>/code-critic/<key>-report.md
@@ -130,6 +141,8 @@ peer returns as they do to subagent returns.
 | Subagents | A, B (or B1 + B2 with customs), C-S, P |
 | Peer agents | A, B (or B1 + B2), C-P, P |
 | Main / Advisor | A, B (or B1 + B2), plus the adherence basis only if needed, P |
+| Any path, default mode | plus M, before B |
+| Dual / Dual + consensus | A, M, B (or B1 + B2), R, C once per distinct path, H per non-Claude slot, P |
 
 ASK P, the plan approval, is one more call on every path. It was added in 0.42.0 after a
 `--deep` run dispatched far more agents than the user expected.

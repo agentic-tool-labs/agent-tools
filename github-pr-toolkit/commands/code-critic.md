@@ -379,6 +379,26 @@ type appears in your available-agents list (new files need a new/reloaded sessio
 if a file exists but the type isn't loaded, still offer the category and note that
 review of it will fall to the advisor/main-agent path this session.
 
+**ASK M — review mode (one AskUserQuestion, two questions, BEFORE ASK B, on every
+run).** It is its own call because ASK B is already at four tabs.
+1. **Review mode**
+   - **Default** — one reviewer, chosen in the next ask. Everything below this ask works
+     as it always has, and nothing in L3.2 applies.
+   - **Dual review** — two reviewers on different models or harnesses (for example
+     Claude and Codex) review the same categories without seeing each other. Their
+     findings are merged and each is tagged with who found it. Roughly twice the
+     reviewer cost.
+   - **Dual + consensus** — as Dual, and a finding only one of them raised must be
+     accepted by the other before it enters the list. Adds the votes on top.
+   - **Same as last time — `<one-line summary>`** — only when L3.2's saved setup exists.
+2. **Consensus rounds** — **1** (default) │ **2** │ **3**. Only Dual + consensus uses it.
+   It rides in this call anyway, because a deferred question is how asks go missing;
+   on any other mode say in one line that it did not apply.
+
+Say the cost in the question text: dual doubles pass 1, and consensus adds one vote per
+finding that only one reviewer raised, per round. With Dual or Dual + consensus, follow
+**L3.2** from here; it says what changes in ASK B, ASK C, the plan and L5.
+
 **Tab 1's question text opens with L2.5's intent summary**, verbatim, under its heading
 (`Intent — N sources`, or the `inferred` heading), before the question itself. The user
 approved it one dialog earlier (L2.5); it is repeated so the categories are chosen with
@@ -507,6 +527,11 @@ Busy peers, and peers not rooted here, are named as unavailable and not counted 
 
 A named peer typed into Other (*"use agent-tools-reviewer"*) counts as **Peer agents**
 with that peer pre-chosen in ASK C-P.
+
+**In a dual run (ASK M), Tab 3 and Tab 4 answer for reviewer A**, and reviewer B is
+asked right after this call (L3.2's ASK R). Main agent and Advisor are not reviewers in
+a dual run. A harness named in Other (*"codex"*) counts as **Another harness** for
+reviewer A, with its model named in Tab 4's Other.
 
 **ASK C-S's Shape question: which option is RECOMMENDED depends on the diff's size, and
 you state the size in that question.** Six independent reviewers on an 87-line diff mostly re-read the
@@ -700,6 +725,224 @@ ask the basis question. It rides in ASK C, or is asked alone on the main-agent a
 advisor paths: **Infer conventions from the codebase** (read neighboring files for
 the house style) or **User provides guidance** (let them state the rules to review
 against). Pass the outcome to whoever reviews that category.
+
+### L3.2 — Dual review and consensus (only when ASK M picked one)
+
+Dual review runs TWO reviewers over the same selected categories, blind to each other,
+and merges what they return. Each reviewer is a **slot**, A or B. A slot is one of the
+reviewer paths L4 already defines, so everything L4 says about a path holds inside a
+slot. **Consensus** adds an exchange after the merge: a finding only one slot raised
+must be accepted by the other before it enters the list.
+
+**What a slot can be:**
+- **Subagents** — the plugin's reviewers, on the Claude model and effort picked for
+  that slot.
+- **Peer agent** — one live peer, per the `peer-dispatch` skill. It keeps its own model
+  and effort.
+- **Another harness** — a non-Claude agent (Codex, pi, …), invoked the way ASK H
+  settles.
+
+**Main agent and Advisor are never a slot.** You merge the two returns and relay the
+consensus exchange, and the session doing that must not also hold a vote. If Tab 3
+answers either in a dual run, say so in one line and re-ask Tab 3 alone.
+
+**ASK R — the rest of the setup (one AskUserQuestion, all four questions, right after
+ASK B and before ASK C):**
+1. **Reviewer A effort** — **Default** │ **Low** │ **Medium** │ **High**. Other takes
+   `xhigh`, `max`, or a harness's own level name.
+2. **Reviewer B — who** — **Subagents** │ **Peer agent** (naming the live ones exactly
+   as Tab 3 does) │ **Another harness** (name Codex in the option when `which codex`
+   finds it; any other harness goes through Other). Recommend whichever differs most
+   from A: a different harness first, else a different model. If B would match A in
+   both agent and model, say in the question that this is two samples from one reviewer
+   and not two reviewers, then let them choose.
+3. **Reviewer B model** — **Default** │ **Opus** │ **Sonnet** │ **Fable**. For another
+   harness the model name goes in Other, and Default means that harness's own
+   configured default.
+4. **Reviewer B effort** — as question 1.
+
+A peer keeps the model and effort it was started with, and so does a harness reached
+through a running pane or terminal. Say that in one line and mark the answer as not
+applied; do not drop the question.
+
+**Effort on a subagent slot** is the Agent tool's `effort` parameter, set on every
+dispatch for that slot (its reviewers and its consensus votes) and omitted for Default.
+If the Agent tool in this session has no `effort` parameter, say so once and run that
+slot at the default.
+
+**ASK C runs once per distinct path.** Two subagent slots share one ASK C-S, and its
+Shape, Pacing and Sharding answers apply to both. A subagent slot and a peer slot get
+C-S and C-P. A harness slot has no ASK C: it is one reviewer holding every lens, like a
+single peer.
+
+**ASK C-P in a dual run asks one thing per peer slot: which live peer.** A slot holds
+exactly one peer and every selected category, so there is no multi-select and no Split.
+With both slots on peers it is one call with two questions, *Reviewer A's peer* and
+*Reviewer B's peer*, and the same peer cannot be picked twice. With fewer live peers
+than peer slots, say so and re-ask ASK R for the slot left without one.
+
+**ASK H — how a non-Claude reviewer is invoked (one AskUserQuestion, one question per
+harness slot, only when a slot is Another harness).** First check what exists, with
+read-only Bash: the roster (`peer-dispatch` §2) for a pane agent of that kind, then
+`which herdr`, `which hc` and `which <the harness CLI>`. Offer only what is there:
+- **Herdr pane agent** — a roster member of that kind. Use `peer-dispatch` P3 unchanged.
+- **Herdr core terminal** — a live terminal already running that agent, found with
+  `hc ls`. Brief it with `hc send <t> "<pointer prompt>"`, then `hc wait <t>`.
+  `hc read <t>` is for diagnosing a stall only. Never `hc keys` (it answers the other
+  agent's dialogs by keystroke, the same laundering as `herdr agent send-keys`), and
+  never `hc kill` or `hc rm`.
+- **Headless CLI** — one non-interactive run, started with `run_in_background` and
+  awaited through its exit notice, never polled. For Codex:
+  `codex exec -s read-only -C "<abs repo or worktree path>" -m <model> -c model_reasoning_effort="<effort>" -o "<response file>" "<pointer prompt>"`,
+  leaving out `-m` and `-c` for Default. For any other CLI, read its `--help` and build
+  the equivalent: a read-only or sandbox flag, the model, the effort, and where the
+  final message is written.
+- **Other** — the user types the command, or names the tool to use.
+
+**The exact command is shown verbatim in L4.0's plan, and approving the plan approves
+the invocation.** Never run a harness command the plan did not show. If a retry needs a
+different command, show it and ask again.
+
+**Brief and reply files for a harness slot.** A Herdr pane agent uses the skill's
+request and response files. For the other transports, `Write` the brief to
+`$(git rev-parse --git-common-dir)/code-critic/<key>-<slot>-request.md` and expect the
+report at `…/<key>-<slot>-response.md` (`<key>` as in L2.6; consensus round `k` uses
+`-c<k>-request.md` and `-c<k>-response.md`). The brief is L4's peer brief unchanged:
+every assigned checklist inline, the `level:` bullet, the METHOD list, every DISPATCH
+EXTRAS line, the reply shape, and the skill's §7 contract verbatim. The pointer prompt
+is the P3 one (*"Read <request path> in full and do what it says. Write your report to
+<response path> in the shape it names. Run nothing outside that file's rules."*). A
+headless run in a read-only sandbox cannot write files, so its prompt ends *"Give the
+report as your final message"* and the CLI's output flag writes it.
+
+**What holds a harness to the static contract.** The assessing gate covers this session
+only, and a process outside it is not gated. A headless run is held by its read-only
+sandbox flag. A CLI with no such flag, a pane and a terminal are held by the brief's
+prose alone. Put which one applies on the plan's slot line (`static contract:
+read-only sandbox` or `static contract: prose only`), so the user approves it knowingly.
+
+**Dispatch.** Both slots get the same categories, base spec, changed-file list, intent
+block, level and extras. Neither is told the other exists, and neither sees the other's
+findings. Send both in the same message when the pacing cap allows; subagent reviewers
+from both slots count against the one cap, and a peer, pane, terminal or headless run
+does not. Each slot's returns get their own roll-call check and provenance cross-check
+(L4), and every surviving finding is tagged with its slot.
+
+**A slot that fails** (a peer goes silent, a harness exits non-zero or leaves no report)
+is never substituted on your own. Ask: **Retry** │ **Replace this slot** (re-ask its
+ASK R questions) │ **Continue as a single review** (say that dual did not happen, and
+the Review stats say so too) │ **Stop**.
+
+**Merge (both modes).** After each slot's cross-check, dedup ACROSS the slots on the
+defect, by L5's rule. A defect both raised becomes one finding tagged `[A+B]`; where
+their severities differ keep the higher and show both. The rest are tagged `[A]` or
+`[B]`. Then L5's impact filter and level gate run as usual.
+
+**Dual, without consensus:** the list is the union. L4.6 verifies as usual. L5 shows
+the tag on every finding and opens with
+`Dual review: A <agent · model · effort> <n> findings, B <agent · model · effort> <m>,
+<k> found by both`.
+
+**Consensus exchange (after the level gate, before L4.6):**
+1. **`[A+B]` findings are already agreed.** They get no vote.
+2. **Every `[A]` finding goes to B for a vote, and every `[B]` finding to A.** Nits and
+   `Pre-existing` findings are exempt and pass as they are.
+3. **A vote is one of:** `agree`; `agree-amended` (the defect is real but its severity
+   or wording should differ); or `disagree`, quoting the `file:line` evidence that
+   defeats the finding. `agree-amended` counts as agreement: consensus is about whether
+   a finding is real, so a severity gap is shown on the finding and is never a dispute.
+4. **How a vote is collected:**
+   - **Peer or harness slot** — ONE follow-up brief per round. It carries every finding
+     to vote on, verbatim in the fixed fields (severity, `file:line`, problem,
+     `impact:`, `scope:`, category), the three allowed votes, and the §7 contract. It
+     says nothing else about the other slot: not its agent, not its model. For a peer
+     this is a new request with `--parent <id>` (skill §8) and the slug suffixed
+     `-c<k>`, trimmed to 32 characters. The skill's §3 collision check will find this
+     run's own first brief; that is not a collision.
+   - **Subagent slot** — its reviewers are gone by now, so the vote is one
+     `github-pr-toolkit:code-reviewer-verifier` dispatch per finding, on that slot's
+     model and effort. `CONFIRMED` is `agree`. `PLAUSIBLE` is `agree`, with the
+     finding's certainty set to `uncertain — confirming needs <…>`. `REFUTED` is
+     `disagree`.
+5. **Check every `disagree` yourself**, as L4.6 checks a refutation: the quoted line
+   must exist and must say what the vote claims. If it does not, the objection is void
+   and the finding is agreed, with the note `objection did not hold`.
+6. **Rounds.** The cap is ASK M's answer. Round 1 is the vote above. In each later
+   round a disputed finding goes back to the slot that raised it, with the objection.
+   That slot either `withdraws` it or `rebuts` with a reason and evidence, and a
+   rebuttal goes to the objector for a final vote in the same round. Stop at the cap,
+   or as soon as nothing is disputed.
+   - **A peer or harness slot** gets these as that round's follow-up brief, exactly as
+     in step 4.
+   - **A subagent slot** has no reviewer left to ask, so each side is one
+     `code-reviewer-verifier` dispatch on that slot's model and effort, carrying the
+     finding and the other side's objection (or rebuttal) verbatim. For the slot that
+     raised the finding: `REFUTED` means it concedes the objection, so the finding is
+     withdrawn; `CONFIRMED` or `PLAUSIBLE` is a rebuttal, and the verifier's evidence
+     is the rebuttal text. For the objector's final vote the mapping is step 4's.
+7. **You relay, and nothing more.** Never vote, never reword a position, never break a
+   tie, and never pass one slot's identity to the other.
+8. **Outcome of each finding:**
+   - **Agreed** — it enters the list. A finding that got a vote skips L4.6, because the
+     vote was its independent check; its certainty comes from the vote. An `[A+B]`
+     finding still goes through L4.6, since nobody checked it against the other's work.
+   - **Withdrawn** — dropped, and named in L5's drop note (`1 withdrawn in consensus:
+     #6 …`).
+   - **Disputed at the cap** — the **No consensus** block.
+
+**No consensus block.** Print it after the ranked list, with its own numbering (`D1`,
+`D2`, …). Each entry has the severity as raised, the `file:line`, the problem, which
+slot raised it, and each side's position in one line. These are not findings yet:
+- no L5.1 task, and no open entry in L5.2's ledger (they are recorded in the run report
+  only);
+- never fixed in L7, and never posted in G6/G7.
+
+The user promotes one by number (*"promote D2"*). It then joins the list tagged
+`[promoted — no consensus]` and is treated like any other finding. Say once, after the
+block, how to promote. L5.0's clean exit needs the list AND this block to be empty;
+with only disputed entries, say `no agreed findings; <n> without consensus`.
+
+**What dual changes elsewhere:**
+- **Tab 4** is slot A's model. "One model runs every selected category" and "never mix
+  models" hold inside a slot, not across the two.
+- **L4.6's verifier and L7.2's fix review** run on the model of the subagent slot (A's
+  when both are subagents). With no subagent slot, L4.6 is `self-verified`.
+- **The advisor directive** is resolved per slot from that slot's own model answer. A
+  peer or harness slot is always `advisor: none`.
+- **Pacing's N** counts the subagent reviewers of both slots.
+- **L4.7 deep passes and L4.8's independent pass** re-dispatch slot A only. The plan
+  says so.
+- **L4.0's plan** gets one reviewer row per slot (agent, model, effort, transport, and
+  for a harness the command and its `static contract:` line), a `Consensus votes` row
+  (`up to <S> findings × <rounds> rounds`, counting one agent per vote on a subagent
+  slot), and `dual review (2× pass 1)` among the token-warning drivers. Both slots count
+  toward the worst case.
+- **Review stats** print one `Reviewer A (<agent · model · effort>)` line and one
+  `Reviewer B (…)` line. A peer, pane, terminal or headless run reads `tokens: not
+  measured`. With consensus add `Consensus: <a> agreed, <w> withdrawn, <d> disputed in
+  <r> rounds`.
+
+**Saved setup.** After the plan is approved, `Write`
+`~/.claude/github-pr-toolkit/dual-review.json`: the mode, the round cap, and per slot
+the agent kind, peer name, harness, model, effort, transport and command template (with
+placeholders for the paths). It holds no repo path and no finding. Like the run report
+it is bookkeeping, not a code edit and not memory. When the file exists, ASK M offers
+**Same as last time**, and picking it means:
+- ASK B still goes out with all four tabs, and neither tab gains an option (Tab 3 is
+  at its cap). Where slot A's saved answer is one of the existing options, mark that
+  option `(saved)` and list it first. Where it is not (a harness, a non-Claude model),
+  put it in the question text: *"Saved: Codex · gpt-5. Pick an option to change it, or
+  type `saved` in Other to keep it."*
+- The saved round cap is used. An answer to ASK M's rounds question in the same call
+  overrides it.
+- ASK R and ASK H are skipped, and the saved values are printed in one block before the
+  plan.
+- Run peer discovery and the `which` checks again. A saved peer that is not live in
+  this repo, or a CLI no longer on PATH, gets its own slot re-asked.
+- A saved command still appears verbatim in the plan and runs only once the plan is
+  approved. It is never replayed silently.
+
+A file that cannot be read is ignored and not offered.
 
 ## L4 — Adversarial review (per selected category)
 This is **reasoning over the diff, not investigation** — no reviewer (you, advisor, or
@@ -981,14 +1224,14 @@ it.
   this happened.
 
 ### L4.0 — Review plan: shown, written down, and approved before anything runs (EVERY path)
-After the last wizard ask (ASK C, or ASK B on the Main/Advisor paths) and before the
+After the last wizard ask (ASK C, ASK B on the Main/Advisor paths, or ASK H in a dual run) and before the
 first reviewer, shard, peer brief, verifier or deep pass, build the plan, write it to
 the run report, print it, and ask. **Nothing that reviews is dispatched until the user
 approves.** Workers that already ran (fetch, checkout, PR context) are listed as done.
 No flag pre-approves the plan, `--deep` included.
 
 **Token warning, the plan's first line**, whenever any of these is in effect: `depth:
-deep`, `<s>` > 1, or a worst case over 12 agents. Name every driver that applies and
+deep`, `<s>` > 1, a dual review (L3.2), or a worst case over 12 agents. Name every driver that applies and
 what it multiplies, with no token estimate: `⚠ High token use: <driver — effect>; …
 Worst case <W> agents. Trim or adjust below before running.` The drivers: `--deep (up
 to <cap>× pass 1)`, `sharding (<c> × <s> = <R> reviewers per pass)`, `Opus or Fable on
@@ -1004,6 +1247,8 @@ one agent each`. Without any of them, leave the line out.
 - **Who and on what model:** the path; the model by name (the Tab 4 choice, or for
   **Default** the model you are running on, written `<name> (session default)`); each
   peer's own model, or `own model (unknown)`.
+- **Dual review** (only when ASK M picked it): the mode and round cap, one line per
+  slot, and the rows L3.2 lists.
 - **Sharding, stated on its own line, before the table** (fan-out path only; the
   other paths never shard). It is off by default:
   - Off, diff under 5 files and 200 changed lines: `Sharding: off (diff is small).`
@@ -1094,6 +1339,11 @@ missing one means an ask went out incomplete — not that you may fill the gap y
 
 4. **L4.0 plan approval** — required for EVERY path. The plan is built from (1)–(3),
    so it comes last. No approval on record means no dispatch.
+
+5. **ASK M (Review mode)** — required for EVERY path. With Dual or Dual + consensus,
+   also both slots' agent, model and effort (Tabs 3–4 and ASK R), the round cap, and
+   ASK H's answer for each harness slot. A dual run missing any of them is not
+   downgraded to a single review on your own: ask.
 
 Ask for whichever is missing now, then continue. The peer path is exempt from (1) —
 peers run their own model — but never from (2), (3) or (4).
@@ -1196,7 +1446,7 @@ tool's `model` parameter on EVERY one of these dispatches to the Tab 4 alias** (
 included, since the override applies to any agent type and takes precedence over
 frontmatter (a custom file that shipped its own `model:` pin is intentionally
 overridden by the user's choice). If Tab 4 chose **Default (model I'm using)**, omit the
-parameter entirely and let them inherit. Never mix models across categories in a single review. A selected custom
+parameter entirely and let them inherit. Never mix models across categories within one reviewer (a dual review's two slots each run their own, L3.2). A selected custom
 category whose agent type isn't loaded this session gets covered by YOU instead:
 `Read` its file's checklist and fold it into a main-agent pass alongside the subagent
 dispatches; tell the user that's what happened. Each dispatch is minimal and self-contained:
@@ -1236,11 +1486,13 @@ mistakes stay separate.
 **A category that returns `findings: none` is finished** — whether that came from its own
 subagent or from a `none` line in the all-category agent's roll-call. Do not re-dispatch
 it, do not nudge it to look harder, and do not go hunting in its lane yourself. An empty
-category is a result — report it as reviewed and clean. **Exactly four named mechanisms
+category is a result — report it as reviewed and clean. **Exactly five named mechanisms
 dispatch again, and none is a nudge:**
 - L4.5's coverage follow-up, for hunks the ledger shows were never looked at;
 - L4.7's deep passes, which the user turned on and which look only for new defects;
 - L4.8's independent pass, which the user turned on and which is briefed differently;
+- L3.2's consensus exchange, which the user turned on and which asks for a vote on the
+  other reviewer's findings, never for a second look at a clean category;
 - L7.2's fix review, which reviews a different diff: the fixes.
 
 **A clean category says what it checked.** Each `findings: none` return carries a
@@ -1307,6 +1559,8 @@ category, and carrying its `scope:`.
 - **On the advisor, peer and main-agent paths**, or with no Agent tool, you verify each
   finding yourself by reading, against the same three verdicts. Label the result
   `self-verified`.
+- **In a dual review** (L3.2) the verifier runs on the subagent slot's model. With
+  consensus, a finding that got a vote skips this step.
 - **Applying verdicts:**
   - **CONFIRMED** sets `certainty: confirmed-from-diff`.
   - **PLAUSIBLE** sets `certainty: uncertain — confirming needs <verifier's
@@ -1325,6 +1579,7 @@ category, and carrying its `scope:`.
 ### L4.7 — Deep passes (only with `depth: deep`)
 **Requires L4.6.** L1/G1.1 already refused `--deep` at `level: low`, so a deep run
 always verifies.
+In a dual review (L3.2), deep passes re-dispatch slot A only.
 
 Pass 1 is the normal review, through verification. Then loop:
 1. **Progress line before each pass:** `pass <k>/<cap>: <n> reviewers; pass <k-1> added
@@ -1369,6 +1624,7 @@ reviewers who hold it look where it points. This pass gets the diff without them
 - **Who:** the same reviewers as pass 1 (categories × shards), on the same model,
   dispatched in the same message as pass 1 when L3.0's pacing cap allows, otherwise
   right after it.
+  In a dual review (L3.2) that means slot A's reviewers only.
 - **Briefed with the goal only.** Its `intent:` block carries only the goal lines whose
   source is a ticket, the PR description or a cited spec. It carries no `decision:`,
   `assumption:` or `limit:` line, no acceptance criterion and nothing cited `user, this
@@ -1397,6 +1653,10 @@ rather than trust it) — into a **numbered list ordered by severity/concern**
 (Critical → High → Medium → Low → Nit). Each item: its **severity**, a one-line
 problem statement, the `file:line`, its **`impact:` line**, the category tag(s), and a
 **succinct recommended action**.
+
+**In a dual review, L3.2 governs the merge**: findings are deduped across the two slots
+and tagged `[A]`, `[B]` or `[A+B]`, and with consensus the disputed ones go to the
+**No consensus** block after this list, never into it.
 
 **Dedup on the defect, not on the impact wording.** The same defect under two lenses now
 arrives with two differently-worded impact lines, which makes near-duplicates look more
@@ -1626,6 +1886,10 @@ skip all / pick from the list. Three nits should cost one interaction, not three
 per-item cost is what turns a technically-valid nit into noise. They are counted
 separately everywhere they're reported ("4 findings + 3 nits"), so a padded nit block can
 never inflate the finding count.
+
+**No consensus entries (L3.2) are not findings.** They get no task here, no open entry
+in L5.2's ledger, no fix in L7 and no comment in G6/G7, until the user promotes one by
+number.
 
 **L5.1 — Create the task list.** With **3 or more non-Nit findings**, turn the presented list
 into tasks (`TaskCreate`, one per finding, in the order you present them) so the review
@@ -1942,6 +2206,9 @@ Six sourcing rules govern every line:
    one wrote them down. A number you failed to capture reads `tokens: not reported`,
    same as one never sent — never reconstruct it from memory.
 
+In a dual review the `Reviewers` line becomes one line per slot, plus the `Consensus:`
+line when it ran (L3.2 gives both shapes).
+
 Shape (adapt, don't pad — one line per agent that ran):
 
 ```
@@ -2104,6 +2371,7 @@ thread is **resolved/addressed** or still open. Do not silently drop them — th
 decides — but they change the default in G6.
 
 ## G6 — Act on each issue, issue-by-issue
+No consensus entries (L3.2) are not issues to act on here unless promoted.
 The findings are now presented and deduped — the assessment phase is over, so **remove the
 assessment marker** (`rm -f "$(git rev-parse --git-common-dir)/code-critic-${CLAUDE_CODE_SESSION_ID:-}.assessing"`;
 bare variant under the fallback) before entering the loop. The session run marker stays until
@@ -2167,6 +2435,9 @@ publish together in G7 as ONE review (one worker dispatch, one review event on t
 instead of N of each). Tell the user this up front.
 
 ## G7 — Publish the review & finish
+**Never post a No consensus entry (L3.2).** Only findings in the ranked list are
+published; a disputed entry the user did not promote stays out of every comment and out
+of the summary's finding counts. A posted comment cannot be taken back.
 When every issue is queued or skipped, show the queue one last time (path:line + body
 per comment) and confirm posting. **Before the dispatch, check every queued body ends
 with the tag-line** `*— reviewed by code-critic v<version>*`, and append it to any that does not —

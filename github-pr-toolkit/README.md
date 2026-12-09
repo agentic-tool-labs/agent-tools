@@ -108,6 +108,15 @@ It's also built to be thorough:
 - **Fixes are reviewed too.** In fix mode the applied fixes get one General and
   Security pass before anything is committed.
 
+- **Two reviewers, if you want them.** The wizard asks for a review mode. **Dual review**
+  runs two reviewers on different models or harnesses (Claude and Codex, say) over the
+  same categories, blind to each other, and tags each finding with who found it.
+  **Dual + consensus** also requires a finding only one of them raised to be accepted
+  by the other; what they still dispute is listed apart and is never fixed or posted
+  unless you promote it. You pick each reviewer's agent, model and effort, and for a
+  non-Claude reviewer you confirm how it is invoked. The last setup is offered again
+  next time.
+
 Uncommitted changes are reviewed along with commits. Three options are off by default:
 - `--independent` adds a second set of reviewers briefed with the ticket's goal only,
   without the author's decisions and limits, and reports what only they found. It

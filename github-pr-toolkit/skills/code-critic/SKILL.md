@@ -258,6 +258,9 @@ saved at `.git/code-critic/<key>.intent.md` for a follow-up review;
 reviewers get it as data; a finding whose fix would reverse the intent is listed apart,
 never fixed or posted in a batch) and load the `.git/code-critic/`
 findings ledger →
+choose the review mode (ASK M: default, dual review by two reviewers on different models
+or harnesses such as Claude and Codex, or dual + consensus where a finding only one
+raised must be accepted by the other; the command's L3.2 has the rules) →
 choose review categories (multi-select: general / security / design & architecture /
 rules & idioms adherence / performance / tests, plus opt-in UI/UX and Deployment;
 the other six categories are the default) + choose the

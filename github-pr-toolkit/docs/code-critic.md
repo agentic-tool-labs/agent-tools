@@ -362,6 +362,44 @@ to keep finding new ones. These mechanisms close that gap:
 Uncommitted changes are reviewed too. When the working tree has tracked edits, the
 Local flow diffs from the merge base, so commits and uncommitted work arrive in one diff.
 
+### Dual review and consensus
+
+The wizard's first reviewer question is the **review mode**:
+
+| Mode | What runs |
+|---|---|
+| **Default** | One reviewer, as before. |
+| **Dual review** | Two reviewers (A and B) review the same categories without seeing each other. Findings are merged and tagged `[A]`, `[B]` or `[A+B]`. Roughly twice the reviewer cost. |
+| **Dual + consensus** | As dual, then each finding only one reviewer raised goes to the other for a vote. |
+
+Each reviewer is the plugin's subagents, a live peer agent, or another harness such as
+Codex. You pick the agent, model and effort for both. A peer, or a harness reached
+through a running pane or terminal, keeps the model and effort it was started with. The
+main agent and the advisor cannot be one of the two, because the session that merges the
+results does not also vote.
+
+**A non-Claude reviewer's invocation is confirmed with you.** The wizard offers what it
+finds on this machine: a Herdr pane agent from the roster, a Herdr core terminal (`hc`),
+or a headless run of the harness's CLI (for Codex, `codex exec` in its read-only
+sandbox). You can also type a command. The exact command is shown in the review plan and
+runs only after you approve the plan.
+
+The guard hook's static-review gate covers this Claude session only. A headless Codex run
+is held to read-only by its sandbox flag; a pane, a terminal, or a CLI without such a flag
+is held by the brief's wording alone, and the plan says which applies.
+
+**Consensus.** A finding both reviewers raised is agreed. For the rest, the other
+reviewer votes `agree`, `agree-amended` (real, but a different severity or wording) or
+`disagree` with quoted evidence. You set the number of rounds (1 by default); in a later
+round the reviewer who raised a disputed finding withdraws or rebuts it. The orchestrator
+relays and checks that quoted evidence exists; it never votes. Findings still disputed at
+the cap are listed in a separate **No consensus** block. They are not tasks, are not
+fixed and are not posted, unless you promote one by number.
+
+Deep passes and the independent pass use reviewer A only. The last dual setup is saved to
+`~/.claude/github-pr-toolkit/dual-review.json` and offered as "Same as last time"; a
+saved command is still shown in the plan before it runs.
+
 ### Ephemeral comments
 
 Part of **General Review**. A code comment's audience is the *next person to read the

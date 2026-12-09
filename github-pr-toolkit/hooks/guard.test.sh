@@ -204,6 +204,12 @@ check 2 'msg.mjs as a comment decoy'   "$(bash_input '"npm test # node /x/hooks/
 check 2 'msg.mjs not under hooks/'     "$(bash_input '"node /x/msg.mjs new --slug s"')"
 check 2 'msg.mjs with no verb'         "$(bash_input '"node /x/hooks/msg.mjs"')"
 check 2 'assignment idiom refused'     "$(bash_input '"AH=/x; node \"$AH/hooks/msg.mjs\" new --slug s"')"
+# Dual review's non-Claude transports (commands/code-critic.md L3.2). `codex` and
+# `hc` are not runner heads, so the assessing gate passes them; the command file
+# relies on that, and on the brief plus the sandbox flag to keep them static.
+check 0 'codex exec headless reviewer'  "$(bash_input '"codex exec -s read-only -C /x -m gpt-5 -o /x/resp.md \"Read /x/req.md in full and do what it says.\""')"
+check 0 'hc send to a core terminal'    "$(bash_input '"hc send t1 \"Read /x/req.md; write /x/resp.md\""')"
+check 0 'hc wait on a core terminal'    "$(bash_input '"hc wait t1"')"
 check 2 'heredoc refused'              "$(bash_input '"herdr agent prompt r <<'\''P'\''\nbody\nP"')"
 check 2 'node option token as path'    "$(bash_input '"node --title=x/hooks/msg.mjs index"')"
 check 2 'node option token, dquoted'   "$(bash_input '"node \"--title=x/hooks/msg.mjs\" index --foo"')"
