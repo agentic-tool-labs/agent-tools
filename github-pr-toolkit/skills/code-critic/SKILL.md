@@ -25,8 +25,9 @@ You (the main model) have **no GitHub tools** and never call GitHub — neither
 `mcp__github__*` nor `gh`. That is always true, in every session, review or not, so raw
 API payloads never enter your context; the guard hook holds the main agent's first call
 to either transport in a session once, with a redirect to
-`github-pr-toolkit:github-worker` (a re-run proceeds). You also never run remote-mutating git (`push`/`commit`/`pull`/`worktree`)
-during a review; *that* restriction is review-scoped, to the initiating session only.
+`github-pr-toolkit:github-worker` (a re-run proceeds). Outbound git is delegated by default, not blocked by a hook; the one exception is a
+worktree you created yourself, which you remove yourself with a plain (unforced)
+`git worktree remove`, because a worker may remove only a tree a worker created.
 The delegated actions — the PR worktree checkout, posting review comments, and any
 commit/push — go to the **`critic-worker`** subagent (Haiku). But **you
 generate all diffs yourself** with read-only git (`git fetch` + `git diff` against a fresh
@@ -241,8 +242,9 @@ Execute the full, authoritative procedure in this plugin's command file:
 **`${CLAUDE_PLUGIN_ROOT}/commands/code-critic.md`** — read it and follow every step in
 order. That file is the single source of truth for the flow; do not improvise past it.
 
-Outline (same steps): **0** arm the session-named guard lock
-(`touch .git/code-critic-$CLAUDE_CODE_SESSION_ID.lock`) + pick mode (local vs GitHub PR) →
+Outline (same steps): **0** touch the session-named run marker
+(`touch "$(git rev-parse --git-common-dir)/code-critic-$CLAUDE_CODE_SESSION_ID.lock"`;
+never `$PWD/.git/…`, which is a file in a linked worktree) + pick mode (local vs GitHub PR) →
 **local:** declare the outcome (fix / report only / decide after — Tab 1 of the base
 ask) → choose base ref, level and Extras (`--deep`, `--pre-existing`, `--independent`, start fresh) → YOU fetch + generate per-file
 diffs vs `origin/<base>`, including uncommitted work → YOU build the intent brief with the
@@ -256,6 +258,9 @@ saved at `.git/code-critic/<key>.intent.md` for a follow-up review;
 reviewers get it as data; a finding whose fix would reverse the intent is listed apart,
 never fixed or posted in a batch) and load the `.git/code-critic/`
 findings ledger →
+choose the review mode (ASK M: default, dual review by two reviewers on different models
+or harnesses such as Claude and Codex, or dual + consensus where a finding only one
+raised must be accepted by the other; the command's L3.2 has the rules) →
 choose review categories (multi-select: general / security / design & architecture /
 rules & idioms adherence / performance / tests, plus opt-in UI/UX and Deployment;
 the other six categories are the default) + choose the

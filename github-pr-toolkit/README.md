@@ -108,6 +108,15 @@ It's also built to be thorough:
 - **Fixes are reviewed too.** In fix mode the applied fixes get one General and
   Security pass before anything is committed.
 
+- **Two reviewers, if you want them.** The wizard asks for a review mode. **Dual review**
+  runs two reviewers on different models or harnesses (Claude and Codex, say) over the
+  same categories, blind to each other, and tags each finding with who found it.
+  **Dual + consensus** also requires a finding only one of them raised to be accepted
+  by the other; what they still dispute is listed apart and is never fixed or posted
+  unless you promote it. You pick each reviewer's agent, model and effort, and for a
+  non-Claude reviewer you confirm how it is invoked. The last setup is offered again
+  next time.
+
 Uncommitted changes are reviewed along with commits. Three options are off by default:
 - `--independent` adds a second set of reviewers briefed with the ticket's goal only,
   without the author's decisions and limits, and reports what only they found. It
@@ -470,7 +479,7 @@ delegation gate is enforced by the plugin's `PreToolUse` guard hook
   Bash string. Inside the workers `gh` remains available as its gated fallback.
 
 **Testing the guard:** `bash github-pr-toolkit/hooks/guard.test.sh` — 177 cases over
-every rule, both directions (blocked *and* allowed), including that the armed-window git
+every rule, both directions (blocked *and* allowed), including that the assessing-window
 rules do **not** reach the workers (`critic-worker` runs `git commit` in that exact
 window, and stranding it would present as a worktree bug nowhere near the hook), and that
 a reviewer's mutating Bash is never *granted* — asserted on the grant itself, since exit 0
@@ -548,15 +557,16 @@ you through the fix and probes again.
   `gh auth status` and `gh --version` are never held. The hold is the `covered` check
   plus `stopOnce` in `hooks/guard.mjs`.
 
-- **`/code-critic` blocks `git commit` or `push`, or blocks Bash in general,
-  when no review is running.** This one is the stuck-marker symptom: a run
-  crashed and left a marker in `.git`. The guard ignores markers older than 8
-  hours, so it clears up on its own. But a bare `.git/code-critic.lock` (armed
-  when the session id wasn't available) blocks every session in the repo until
-  then. Step 0 of `/github-pr-toolkit:doctor` lists the markers and offers to
+- **`/code-critic` holds a test run or other code-running Bash once when no
+  review is running.** This one is the stuck-marker symptom: a run crashed and
+  left an `.assessing` marker in the repo's git dir (the main repo's `.git`, also
+  when the review ran in a linked worktree). Re-running the command goes through,
+  and the guard ignores markers older than 8 hours, so it clears up on its own.
+  The plugin no longer blocks `git commit` or `push` at any time; the
+  `code-critic*.lock` files only mark a run in progress. Step 0 of `/github-pr-toolkit:doctor` lists the markers and offers to
   clear them. `/code-critic`'s own cleanup only runs the next time you start a
   review in that repo. To clear them by hand:
-  `rm -f .git/code-critic*.lock .git/code-critic*.assessing .git/code-critic*.ctxmark`.
+  `d="$(git rev-parse --git-common-dir)"; rm -f "$d"/code-critic*.lock "$d"/code-critic*.assessing "$d"/code-critic*.ctxmark`.
 
 - **`No such tool available: mcp__plugin_github-pr-toolkit_github__*`.** The
   plugin's server never connected. The most common cause is an empty

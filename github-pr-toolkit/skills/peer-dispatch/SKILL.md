@@ -68,7 +68,7 @@ Run before every peer brief, in this order; each is a file/CLI read:
 2. Candidate busy — `busy` on its ListAgents row (P1/P2), or not `interactive_ready` per
    `herdr agent get` (P3) → say it is mid-task; recommend another candidate or waiting;
    never queue a second brief on it.
-3. code-critic only: any `.git/code-critic-*.lock` fresher than 8h whose session id is not
+3. code-critic only: any `code-critic-*.lock` in `$(git rev-parse --git-common-dir)` fresher than 8h whose session id is not
    this session's → "another session is running a review in this checkout (target
    unknown)"; warn, do not block — locks carry no target.
 

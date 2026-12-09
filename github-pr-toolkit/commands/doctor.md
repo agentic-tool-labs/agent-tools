@@ -7,24 +7,22 @@ argument-hint: "[PR number to probe with — optional]"
 
 Do this FIRST: it costs nothing, needs no network, and a wedged marker is exactly the
 kind of thing people run a doctor to find. `/code-critic` arms marker files in
-`.git/` and removes them on exit; a crashed or killed run leaves them behind.
+the repo's common git dir (`.git/`, or the main repo's `.git/` when you are in a linked
+worktree) and removes them on exit; a crashed or killed run leaves them behind.
 
-**0.1 Inventory.** From the repo root:
+**0.1 Inventory.** From anywhere in the checkout:
 ```
-find "$PWD/.git" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -print
-find "$PWD/.git" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -mmin +480 -print
+find "$(git rev-parse --git-common-dir)" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -print
+find "$(git rev-parse --git-common-dir)" -maxdepth 1 \( -name 'code-critic*.lock' -o -name 'code-critic*.assessing' -o -name 'code-critic*.ctxmark' \) -mmin +480 -print
 ```
 The second list is the subset older than 8h. Nothing found → say so in one line and go
 to the MCP probes.
 
 **0.2 Classify — they are NOT equally harmful.** Report each with its category:
-- **`code-critic.lock` (bare, no session id)** — *blocks every session in this repo.*
-  This is the one that actually hurts: it's the fallback armed when
-  `$CLAUDE_CODE_SESSION_ID` was unavailable, and it can't tell sessions apart. Lead
-  with it.
-- **`code-critic-<sid>.lock`** — blocks only the session named in the filename. If that
-  session is gone, it is inert; if it's a review running in another window, it's live
-  and doing its job.
+- **`code-critic.lock`** and **`code-critic-<sid>.lock`** — **block nothing.** Despite the
+  name, these only mark "a review run is in progress" (for the L7.1 checkpoint hook and
+  for peer dispatch). If the session is gone it is litter; if a review is running in
+  another window, leave it.
 - **`code-critic*.assessing`** — blocks code-running Bash once with a nudge (the static-review gate) for
   its session. Same session-scoping logic as above.
 - **`code-critic*.ctxmark`** — **blocks nothing.** It is the debounce high-water mark for
@@ -32,8 +30,8 @@ to the MCP probes.
   offer of the next run in this repo, so report it as litter, never as a blocker.
 - **Older than 8h** — the guard already ignores these (`MAX_AGE_MS` in
   `hooks/guard.mjs`), so they are litter, not blockers. Safe to remove.
-- **`code-critic-worktrees`** — **not a marker, and not litter. Never delete it, and never
-  report it as clearable.** It is the guard's ledger of worktrees this plugin created; the
+- **`code-critic-worktrees`** — **not a marker, and not litter. Never delete it, and
+  never report it as clearable.** It is the guard's ledger of worktrees this plugin's workers created; the
   worker-scoped tier permits `git worktree remove` only for a path listed in it, so
   deleting it does not unblock anything — it denies legitimate CLEANUP and leaks review
   worktrees instead. It deliberately falls outside the `find` patterns above; if a future
@@ -52,10 +50,10 @@ to the MCP probes.
 review in another window. A session-named marker younger than 8h may belong to a
 `/code-critic` running right now elsewhere, and clearing it drops that review's guard
 mid-flight. Only recommend clearing those when the user confirms no review is running —
-otherwise recommend the stale-only option. A bare `code-critic.lock` is worth flagging
-regardless of age, since it blocks everyone and nothing else can clear it.
+otherwise recommend the stale-only option. A bare `code-critic.assessing` under 8h old is worth
+flagging, since it nudges every session in the repo.
 
-Clearing markers is not arming a review — it is the one lock action the doctor may take,
+Clearing markers is not starting a review — it is the one marker action the doctor may take,
 and only with approval.
 
 ---
@@ -67,7 +65,7 @@ namespaced `mcp__plugin_github-pr-toolkit_github__*`, and a guard hook holds you
 main agent's) first GitHub call in a session once, with a redirect to
 `github-pr-toolkit:github-worker` (a re-run proceeds), while granting the tools to the
 two worker subagents — so probe through the workers. Do that now, narrowly (do NOT arm the code-critic
-review lock — this is not a review):
+review run marker — this is not a review):
 
 1. Determine `owner/repo` from `git remote get-url origin` (fall back to asking the
    user). **Do NOT run `gh` to find a PR number.** The guard holds your first `gh` call in any
@@ -154,5 +152,5 @@ review lock — this is not a review):
    - After EACH fix, re-dispatch the failing probe(s) to verify. Finish by reporting
      the final probe results — healthy, or exactly what's still failing.
 
-Never arm the review lock and never start either flow from the doctor. Clearing an
+Never touch the review run marker and never start either flow from the doctor. Clearing an
 orphaned marker in Step 0, with the user's approval, is the sole exception.
